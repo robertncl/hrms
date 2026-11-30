@@ -23,6 +23,7 @@ import { formatLongDate } from 'src/app/shared/functions/tenure';
 import { LeaveBalanceService } from 'src/app/services/leave-balance.service';
 import { LeaveBalance } from 'src/app/shared/functions/leave';
 import { CompensationService } from 'src/app/services/compensation.service';
+import { JourneyService } from 'src/app/services/journey.service';
 import { SalaryChange, StockGrant } from 'src/app/infrastructure/types/compensation';
 
 describe('EmployeeDetailsComponent', () => {
@@ -115,6 +116,13 @@ describe('EmployeeDetailsComponent', () => {
         { provide: EnrollmentService, useValue: mockEnrollmentService },
         { provide: LeaveBalanceService, useValue: { getBalances } },
         { provide: CompensationService, useValue: compensation },
+        { provide: JourneyService, useValue: {
+          getJourneys: () => of([{ id: 4, employeeId: 1, kind: 'Offboarding', date: '2099-01-31', status: 'Active' }]),
+          getTasks: () => of([
+            { id: 1, journeyId: 4, employeeId: 1, title: 'a', owner: 'HR', dueDate: '2000-01-01' },
+            { id: 2, journeyId: 4, employeeId: 1, title: 'b', owner: 'HR', dueDate: '2099-01-01', doneAt: '2026-01-01' },
+          ]),
+        } },
         {
           provide: CourseService,
           useValue: { getCourses: () => of([course(1, 'Security'), course(2, 'Privacy')]) },
@@ -364,5 +372,12 @@ describe('EmployeeDetailsComponent', () => {
 
   it('should link to the person in the org chart', () => {
     expect(el().querySelector('a[href="/employees/org?focus=1"]')!.textContent).toContain('See in org chart');
+  });
+
+  it('should show a journey under way, with its progress', () => {
+    const card = el().querySelector('[aria-labelledby="journey-title"]')!;
+    expect(card.querySelector('h2')!.textContent).toBe('Offboarding');
+    expect(card.textContent!.replace(/\s+/g, ' ')).toContain('Leaves 31 Jan 2099 · 1 of 2 tasks done · 1 overdue');
+    expect(card.querySelector('a[href="/journeys/4"]')).not.toBeNull();
   });
 });

@@ -23,6 +23,9 @@ import { LeaveBalance, workingDays } from 'src/app/shared/functions/leave';
 import { PermissionsService } from 'src/app/services/permissions.service';
 import { formatLongDate, tenure } from 'src/app/shared/functions/tenure';
 import { CompensationService } from 'src/app/services/compensation.service';
+import { JourneyService } from 'src/app/services/journey.service';
+import { Journey } from 'src/app/infrastructure/types/journey';
+import { isOverdue as isTaskOverdue, journeyDateLabel, journeyProgress } from 'src/app/shared/functions/journeys';
 import { EQUITY_CURRENCY } from 'src/app/infrastructure/types/compensation';
 import { formatMoney } from 'src/app/shared/functions/pay';
 import { toIsoDate } from 'src/app/shared/functions/dates';
@@ -215,6 +218,20 @@ import { PaySummary, STANDING_LABEL, paySummary } from '../compensation/compensa
             </section>
           }
 
+          @if (journey(); as journey) {
+            <section class="card" aria-labelledby="journey-title">
+              <div class="card-header">
+                <h2 id="journey-title">{{ journey.journey.kind }}</h2>
+                <a class="small" [routerLink]="['/journeys', journey.journey.id]">Checklist</a>
+              </div>
+              <app-progress-meter [value]="journey.progress.percent" [label]="journey.journey.kind + ' progress'" />
+              <p class="small muted journey-note">
+                {{ journey.label }} · {{ journey.progress.done }} of {{ journey.progress.total }} tasks done
+                @if (journey.overdue) { · <span class="late">{{ journey.overdue }} overdue</span> }
+              </p>
+            </section>
+          }
+
           @if (pay(); as pay) {
             <section class="card" aria-labelledby="pay-title">
               <div class="card-header">
@@ -299,6 +316,8 @@ import { PaySummary, STANDING_LABEL, paySummary } from '../compensation/compensa
     </div>
     `,
   styles: `
+    .journey-note { margin: var(--acme-space-2) 0 0; }
+    .late { color: var(--acme-color-danger); }
     .profile-head {
       display: flex;
       flex-wrap: wrap;
@@ -423,6 +442,10 @@ export class EmployeeDetailsComponent implements OnInit {
   private readonly compensationService = inject(CompensationService);
   private readonly canViewPay = this.permissions.can('ViewCompensation');
   private payLoading?: Subscription;
+  private readonly journeyService = inject(JourneyService);
+  private journeyLoading?: Subscription;
+  /** Their onboarding or offboarding under way, for the people who can see it. */
+  journey = signal<{ journey: Journey; label: string; progress: ReturnType<typeof journeyProgress>; overdue: number } | null>(null);
   /** This person's pay today, when the viewer may see it. */
   pay = signal<PaySummary | null>(null);
   readonly standingLabel = STANDING_LABEL;
@@ -515,10 +538,30 @@ export class EmployeeDetailsComponent implements OnInit {
       this.loaded.set(true);
       this.loadBalances();
       this.loadPay();
+      this.loadJourney();
     });
   }
 
   /** Pay is shown to the person, the leads above them, and HR. The API filters it the same way. */
+  /** The API only returns journeys the viewer may see, so an empty answer just means no card. */
+  private loadJourney() {
+    const today = toIsoDate(new Date());
+    this.journeyLoading?.unsubscribe();
+    this.journeyLoading = forkJoin({
+      journeys: this.journeyService.getJourneys(this.employee.id),
+      tasks: this.journeyService.getTasks({ employeeId: this.employee.id }),
+    }).subscribe({
+      next: ({ journeys, tasks }) => {
+        const journey = journeys.find((j) => j.status === 'Active');
+        const own = tasks.filter((t) => t.journeyId === journey?.id);
+        this.journey.set(journey
+          ? { journey, label: journeyDateLabel(journey, today), progress: journeyProgress(own), overdue: own.filter((t) => isTaskOverdue(t, today)).length }
+          : null);
+      },
+      error: () => this.journey.set(null),
+    });
+  }
+
   private loadPay() {
     if (!this.isSelf() && !(this.canViewPay() && this.inScope())) {
       this.pay.set(null);

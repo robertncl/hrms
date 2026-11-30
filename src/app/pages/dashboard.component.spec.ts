@@ -19,6 +19,8 @@ import { User } from '../infrastructure/types/user';
 import { grantRole } from 'src/testing/roles';
 import { CompensationService } from '../services/compensation.service';
 import { PerformanceService } from '../services/performance.service';
+import { JourneyService } from '../services/journey.service';
+import { Journey, JourneyTask } from '../infrastructure/types/journey';
 import { Review, ReviewCycle } from '../infrastructure/types/performance';
 import { SalaryChange } from '../infrastructure/types/compensation';
 
@@ -72,6 +74,9 @@ describe('DashboardComponent', () => {
   /** Empty unless a test needs reviews. */
   let reviews: Review[] = [];
   let cycles: ReviewCycle[] = [];
+  /** Empty unless a test needs onboarding. */
+  let journeys: Journey[] = [];
+  let journeyTasks: JourneyTask[] = [];
   let getSalaryChanges: jasmine.Spy;
 
   beforeEach(async () => {
@@ -85,6 +90,8 @@ describe('DashboardComponent', () => {
     salaryChanges = [];
     reviews = [];
     cycles = [];
+    journeys = [];
+    journeyTasks = [];
     getSalaryChanges = jasmine.createSpy('getSalaryChanges').and.callFake(() => of(salaryChanges));
     mockCandidateService = { getCandidates: jasmine.createSpy('getCandidates').and.returnValue(of(candidates)) };
     mockTimeOffRequestService = {
@@ -106,6 +113,7 @@ describe('DashboardComponent', () => {
         { provide: AuthService, useValue: { currentUser } },
         { provide: CompensationService, useValue: { getSalaryChanges: (...args: unknown[]) => getSalaryChanges(...args) } },
         { provide: PerformanceService, useValue: { getReviews: () => of(reviews), getCycles: () => of(cycles) } },
+        { provide: JourneyService, useValue: { getJourneys: () => of(journeys), getTasks: () => of(journeyTasks) } },
       ],
     }).compileComponents();
 
@@ -376,6 +384,36 @@ describe('DashboardComponent', () => {
       cycles = [{ ...cycles[0], status: 'Closed' }];
       render('HR Administrator');
       expect(tabLabels().some((t) => t.startsWith('Reviews'))).toBeFalse();
+    });
+  });
+
+  describe('onboarding tasks', () => {
+    beforeEach(() => {
+      journeys = [{ id: 1, employeeId: 2, kind: 'Onboarding', date: daysFromToday(-20), status: 'Active' }];
+      const task = (id: number, owner: JourneyTask['owner'], due: number, done = false): JourneyTask =>
+        ({ id, journeyId: 1, employeeId: 2, title: `${owner} task ${id}`, owner, dueDate: daysFromToday(due), ...(done ? { doneAt: 'x' } : {}) });
+      journeyTasks = [task(1, 'HR', -2), task(2, 'Employee', 3), task(3, 'Employee', 30), task(4, 'Employee', -5, true)];
+    });
+    const taskRows = () => Array.from(fixture.nativeElement.querySelectorAll('.row-item') as NodeListOf<HTMLElement>)
+      .filter((r) => r.textContent!.includes('task'))
+      .map((r) => r.textContent!.replace(/\s+/g, ' ').trim());
+
+    it("should list a person's own tasks due this week", () => {
+      render('Employee', 2);
+      expect(tabLabels()).toContain('Tasks 1');
+      expect(taskRows()[0]).toContain('Your onboarding · 1 task for you');
+      expect(taskRows()[0]).toContain('Due this week');
+    });
+
+    it("should list HR's late tasks for whoever runs journeys", () => {
+      render('Recruiter');
+      expect(taskRows()[0]).toContain('Onboarding · 1 task for you');
+      expect(taskRows()[0]).toContain('1 overdue');
+    });
+
+    it('should leave the tab out when nothing is due', () => {
+      render('Employee', 3);
+      expect(tabLabels().some((t) => t.startsWith('Tasks'))).toBeFalse();
     });
   });
 });

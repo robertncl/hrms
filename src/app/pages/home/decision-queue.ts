@@ -15,9 +15,11 @@ import { workingDays } from 'src/app/shared/functions/leave';
 import { inScope, scopeOf } from 'src/app/shared/functions/org';
 import { SalaryChange } from 'src/app/infrastructure/types/compensation';
 import { Review, ReviewCycle } from 'src/app/infrastructure/types/performance';
+import { Journey, JourneyTask } from 'src/app/infrastructure/types/journey';
+import { canDoTask } from 'src/app/pages/journeys/journeys';
 import { formatChange, formatMoney, percentChange, previousSalary } from 'src/app/shared/functions/pay';
 
-export type QueueKind = 'all' | 'timeoff' | 'hiring' | 'training' | 'pay' | 'reviews';
+export type QueueKind = 'all' | 'timeoff' | 'hiring' | 'training' | 'pay' | 'reviews' | 'tasks';
 
 /** Who the queue is for: it lists only what they can act on. */
 export type QueueViewer = {
@@ -36,7 +38,12 @@ export type QueueViewer = {
   canDecidePay?: boolean;
   /** Writes the manager's side of reviews for the people in scope. */
   canReview?: boolean;
+  /** Runs onboarding and offboarding: HR's checklist tasks are theirs. */
+  runsJourneys?: boolean;
 };
+
+/** Onboarding and offboarding under way, for the Tasks tab. */
+export type QueueJourneys = { journeys: Journey[]; tasks: JourneyTask[] };
 
 /** Reviews and the cycles they belong to, for the Reviews tab. */
 export type QueuePerformance = { reviews: Review[]; cycles: ReviewCycle[] };
@@ -46,7 +53,7 @@ export const EVERYTHING: QueueViewer = { canApprove: true, canHire: true, canAss
 /** One thing waiting on the signed-in user, from either side of the app. */
 export type QueueItem = {
   id: string;
-  kind: 'timeoff' | 'hiring' | 'training' | 'pay' | 'reviews';
+  kind: 'timeoff' | 'hiring' | 'training' | 'pay' | 'reviews' | 'tasks';
   name: string;
   what: string;
   note: string;
@@ -282,6 +289,43 @@ function reviewItems(
 }
 
 /**
+ * Checklist tasks that fall to the viewer and are due within a week (or late),
+ * one row per journey. People who run journeys see HR's tasks here; the rest
+ * see their own and their reports'.
+ */
+function taskItems({ journeys, tasks }: QueueJourneys, employees: Employee[], viewer: QueueViewer, today: Date): QueueItem[] {
+  const names = new Map(employees.map((e) => [e.id, `${e.firstName} ${e.lastName}`]));
+  const todayMs = midnight(today).getTime();
+  const weekOut = todayMs + 7 * DAY_MS;
+  const who = { runsJourneys: !!viewer.runsJourneys, employeeId: viewer.employeeId };
+  const items: QueueItem[] = [];
+  for (const journey of journeys.filter((j) => j.status === 'Active')) {
+    const mine = tasks
+      .filter((t) => t.journeyId === journey.id && !t.doneAt && parseDay(t.dueDate) <= weekOut)
+      .filter((t) => (who.runsJourneys ? t.owner === 'HR' : canDoTask(t, who, employees)))
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+    if (!mine.length) continue;
+    const late = mine.filter((t) => parseDay(t.dueDate) < todayMs).length;
+    const own = journey.employeeId === viewer.employeeId;
+    const name = names.get(journey.employeeId) ?? `Employee #${journey.employeeId}`;
+    items.push({
+      id: `journey-${journey.id}`,
+      kind: 'tasks',
+      name,
+      what: `${own ? 'Your ' + journey.kind.toLowerCase() : journey.kind} · ${mine.length} ${mine.length === 1 ? 'task' : 'tasks'} for you`,
+      note: `${mine.slice(0, 2).map((t) => t.title).join('; ')}${mine.length > 2 ? '…' : ''}. First due ${formatRange(mine[0].dueDate, mine[0].dueDate)}.`,
+      tag: late ? `${late} overdue` : 'Due this week',
+      tone: late ? 'danger' : 'warning',
+      urgent: late > 0,
+      primary: 'Tick off',
+      secondary: 'Open',
+      link: ['/journeys', journey.id],
+    });
+  }
+  return items;
+}
+
+/**
  * The Home queue: pending time off first (it has a deadline), then hiring
  * steps that are blocking someone else. Urgent items float to the top of
  * their group.
@@ -297,6 +341,7 @@ export function buildDecisionQueue(
   courses: Course[] = [],
   salaryChanges: SalaryChange[] = [],
   performance: QueuePerformance = { reviews: [], cycles: [] },
+  journeys: QueueJourneys = { journeys: [], tasks: [] },
   viewer: QueueViewer = EVERYTHING,
   today = new Date(),
 ): QueueItem[] {
@@ -317,13 +362,14 @@ export function buildDecisionQueue(
       ? payItems(salaryChanges.filter((c) => inScope(scope, c.employeeId) && !own(c.employeeId)), employees, today)
       : []),
     ...reviewItems(performance, employees, viewer, scope, today),
+    ...taskItems(journeys, employees, viewer, today),
   ];
   return items.sort((a, b) => Number(b.urgent) - Number(a.urgent));
 }
 
 export function countByKind(
   items: QueueItem[],
-): { all: number; timeoff: number; hiring: number; training: number; pay: number; reviews: number } {
+): { all: number; timeoff: number; hiring: number; training: number; pay: number; reviews: number; tasks: number } {
   return {
     all: items.length,
     timeoff: items.filter((item) => item.kind === 'timeoff').length,
@@ -331,5 +377,6 @@ export function countByKind(
     training: items.filter((item) => item.kind === 'training').length,
     pay: items.filter((item) => item.kind === 'pay').length,
     reviews: items.filter((item) => item.kind === 'reviews').length,
+    tasks: items.filter((item) => item.kind === 'tasks').length,
   };
 }
