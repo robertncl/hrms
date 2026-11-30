@@ -20,9 +20,11 @@ describe('AuditLogComponent', () => {
     entity: 'time-off-requests', entityId: 4, employeeId: 2, summary: `Entry ${id}`,
     changes: [{ field: 'status', from: 'Pending', to: 'Approved' }], ...extra,
   });
-  const all = Array.from({ length: 60 }, (_, i) => entry(60 - i));
+  /** Rebuilt for each test: one of them changes an entry. */
+  let all: AuditEntry[] = [];
 
   beforeEach(async () => {
+    all = Array.from({ length: 60 }, (_, i) => entry(60 - i));
     getEntries = jasmine.createSpy('getEntries').and.callFake((q: { offset?: number; limit?: number }) =>
       of({ total: all.length, entries: all.slice(q.offset ?? 0, (q.offset ?? 0) + (q.limit ?? 50)) }));
     TestBed.configureTestingModule({
