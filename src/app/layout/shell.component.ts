@@ -9,6 +9,7 @@ import { CandidateService } from '../services/candidate.service';
 import { CourseService } from '../services/course.service';
 import { EnrollmentService } from '../services/enrollment.service';
 import { CompensationService } from '../services/compensation.service';
+import { PerformanceService } from '../services/performance.service';
 import { EmployeeService } from '../services/employee.service';
 import { NotificationService } from '../services/notification.service';
 import { TimeOffRequestService } from '../services/time-off-request.service';
@@ -34,7 +35,7 @@ type NavItem = {
  */
 const NAV_ITEMS: NavItem[] = [
   { label: 'Home', link: '/dashboard', match: ['/dashboard'] },
-  { label: 'People', link: '/employees', match: ['/employees', '/work/projects', '/compensation'] },
+  { label: 'People', link: '/employees', match: ['/employees', '/work/projects', '/compensation', '/performance'] },
   { label: 'Time off', link: '/work/time-off', match: ['/work/time-off'] },
   { label: 'Hiring', link: '/recruitment', match: ['/recruitment'], permission: 'ManageHiring' },
   { label: 'Learning', link: '/learning', match: ['/learning'] },
@@ -247,6 +248,8 @@ export class ShellComponent {
   private readonly canAssign = this.permissions.can('AssignTraining');
   private readonly orgWide = this.permissions.can('OrgWideAccess');
   private readonly canDecidePay = this.permissions.can('ManageCompensation');
+  private readonly canReview = this.permissions.can('ReviewPerformance');
+  private readonly performanceService = inject(PerformanceService);
   private readonly compensationService = inject(CompensationService);
 
   /** Destinations this role can use; the rest are hidden, not greyed out. */
@@ -278,6 +281,9 @@ export class ShellComponent {
       courses: this.courseService.getCourses(),
       // Only HR decides pay, so only HR needs the proposals.
       salaryChanges: this.canDecidePay() ? this.compensationService.getSalaryChanges() : of([]),
+      // Everyone may have a review of their own; the API sends only what they may see.
+      reviews: this.performanceService.getReviews(),
+      cycles: this.performanceService.getCycles(),
     }),
   );
 
@@ -295,6 +301,7 @@ export class ShellComponent {
           data.enrollments,
           data.courses,
           data.salaryChanges,
+          { reviews: data.reviews, cycles: data.cycles },
           {
             canApprove: this.canApprove(),
             canHire: this.canHire(),
@@ -302,6 +309,7 @@ export class ShellComponent {
             employeeId: this.user()?.employeeId,
             orgWide: this.orgWide(),
             canDecidePay: this.canDecidePay(),
+            canReview: this.canReview(),
           },
         ).length
       : 0;

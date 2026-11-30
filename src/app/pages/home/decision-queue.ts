@@ -14,9 +14,10 @@ import {
 import { workingDays } from 'src/app/shared/functions/leave';
 import { inScope, scopeOf } from 'src/app/shared/functions/org';
 import { SalaryChange } from 'src/app/infrastructure/types/compensation';
+import { Review, ReviewCycle } from 'src/app/infrastructure/types/performance';
 import { formatChange, formatMoney, percentChange, previousSalary } from 'src/app/shared/functions/pay';
 
-export type QueueKind = 'all' | 'timeoff' | 'hiring' | 'training' | 'pay';
+export type QueueKind = 'all' | 'timeoff' | 'hiring' | 'training' | 'pay' | 'reviews';
 
 /** Who the queue is for: it lists only what they can act on. */
 export type QueueViewer = {
@@ -33,14 +34,19 @@ export type QueueViewer = {
   orgWide?: boolean;
   /** HR: decides salary changes others have proposed. */
   canDecidePay?: boolean;
+  /** Writes the manager's side of reviews for the people in scope. */
+  canReview?: boolean;
 };
+
+/** Reviews and the cycles they belong to, for the Reviews tab. */
+export type QueuePerformance = { reviews: Review[]; cycles: ReviewCycle[] };
 
 export const EVERYTHING: QueueViewer = { canApprove: true, canHire: true, canAssign: true };
 
 /** One thing waiting on the signed-in user, from either side of the app. */
 export type QueueItem = {
   id: string;
-  kind: 'timeoff' | 'hiring' | 'training' | 'pay';
+  kind: 'timeoff' | 'hiring' | 'training' | 'pay' | 'reviews';
   name: string;
   what: string;
   note: string;
@@ -214,10 +220,65 @@ function payItems(changes: SalaryChange[], employees: Employee[], today: Date): 
         tone: soon ? (startsIn <= 0 ? ('danger' as const) : ('warning' as const)) : undefined,
         urgent: soon,
         primary: 'Review',
-        secondary: 'Profile',
+        secondary: 'Open',
         link: ['/compensation', change.employeeId],
       };
     });
+}
+
+/**
+ * Reviews waiting on the viewer in open cycles: their own self review, a
+ * review shared with them to acknowledge, and their reports' reviews to write.
+ */
+function reviewItems(
+  { reviews, cycles }: QueuePerformance,
+  employees: Employee[],
+  viewer: QueueViewer,
+  scope: Set<number> | null,
+  today: Date,
+): QueueItem[] {
+  const names = new Map(employees.map((e) => [e.id, `${e.firstName} ${e.lastName}`]));
+  const todayMs = midnight(today).getTime();
+  const items: QueueItem[] = [];
+  for (const review of reviews) {
+    const cycle = cycles.find((c) => c.id === review.cycleId);
+    if (cycle?.status !== 'Open') continue;
+    const own = review.employeeId === viewer.employeeId;
+    const name = names.get(review.employeeId) ?? `Employee #${review.employeeId}`;
+    const due = (date: string) => {
+      const days = Math.round((parseDay(date) - todayMs) / DAY_MS);
+      return {
+        days,
+        tag: days < 0 ? 'Overdue' : days === 0 ? 'Due today' : days <= 7 ? `Due in ${days} ${days === 1 ? 'day' : 'days'}` : undefined,
+      };
+    };
+    let item: Omit<QueueItem, 'id' | 'kind' | 'name' | 'link' | 'secondary'> | null = null;
+    if (own && review.stage === 'Self review') {
+      const { days, tag } = due(cycle.selfReviewDue);
+      item = {
+        what: `${cycle.name} · your self review`,
+        note: `Due ${formatRange(cycle.selfReviewDue, cycle.selfReviewDue)}. Your manager writes theirs once yours is in.`,
+        tag, tone: tag ? (days < 0 ? 'danger' : 'warning') : undefined, urgent: days <= 3, primary: 'Write',
+      };
+    } else if (own && review.stage === 'Shared') {
+      item = {
+        what: `${cycle.name} · shared with you`,
+        note: `${review.manager?.author ?? 'Your manager'} has shared your review. Read it and acknowledge it.`,
+        urgent: false, primary: 'Read',
+      };
+    } else if (!own && viewer.canReview && review.stage === 'Manager review' && inScope(scope, review.employeeId)) {
+      const { days, tag } = due(cycle.managerReviewDue);
+      item = {
+        what: `${cycle.name} · review to write`,
+        note: `${name.split(' ')[0]} has submitted a self review. Yours is due ${formatRange(cycle.managerReviewDue, cycle.managerReviewDue)}.`,
+        tag, tone: tag ? (days < 0 ? 'danger' : 'warning') : undefined, urgent: days <= 3, primary: 'Write',
+      };
+    }
+    if (item) {
+      items.push({ ...item, id: `review-${review.id}`, kind: 'reviews', name, secondary: 'Open', link: ['/performance/reviews', review.id] });
+    }
+  }
+  return items;
 }
 
 /**
@@ -235,6 +296,7 @@ export function buildDecisionQueue(
   enrollments: Enrollment[] = [],
   courses: Course[] = [],
   salaryChanges: SalaryChange[] = [],
+  performance: QueuePerformance = { reviews: [], cycles: [] },
   viewer: QueueViewer = EVERYTHING,
   today = new Date(),
 ): QueueItem[] {
@@ -254,18 +316,20 @@ export function buildDecisionQueue(
     ...(viewer.canDecidePay
       ? payItems(salaryChanges.filter((c) => inScope(scope, c.employeeId) && !own(c.employeeId)), employees, today)
       : []),
+    ...reviewItems(performance, employees, viewer, scope, today),
   ];
   return items.sort((a, b) => Number(b.urgent) - Number(a.urgent));
 }
 
 export function countByKind(
   items: QueueItem[],
-): { all: number; timeoff: number; hiring: number; training: number; pay: number } {
+): { all: number; timeoff: number; hiring: number; training: number; pay: number; reviews: number } {
   return {
     all: items.length,
     timeoff: items.filter((item) => item.kind === 'timeoff').length,
     hiring: items.filter((item) => item.kind === 'hiring').length,
     training: items.filter((item) => item.kind === 'training').length,
     pay: items.filter((item) => item.kind === 'pay').length,
+    reviews: items.filter((item) => item.kind === 'reviews').length,
   };
 }

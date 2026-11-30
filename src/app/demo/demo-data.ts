@@ -7,6 +7,7 @@ import { TimeOffRequest } from '../infrastructure/types/time-off-request.type';
 import { User } from '../infrastructure/types/user';
 import { nextWorkingDay } from '../shared/functions/leave';
 import { CompensationData, createCompensationData } from './demo-compensation';
+import { PerformanceData, createPerformanceData } from './demo-performance';
 
 export type DemoRole = 'HR Administrator' | 'Team Lead' | 'Recruiter' | 'Learning Coordinator' | 'Employee';
 
@@ -29,7 +30,7 @@ export type DemoDatabase = {
     courses: Course[];
     /** Stored without the derived status/progress fields. */
     enrollments: StoredEnrollment[];
-} & CompensationData;
+} & CompensationData & PerformanceData;
 
 export type StoredEnrollment = Omit<Enrollment, 'status' | 'progress'>;
 
@@ -37,7 +38,7 @@ export type StoredEnrollment = Omit<Enrollment, 'status' | 'progress'>;
 export const ROLE_PERMISSIONS: Record<DemoRole, Permissions[]> = {
     'HR Administrator': ALL_PERMISSION_NAMES,
     // No OrgWideAccess: a lead approves, edits and assigns only within their own reporting line.
-    'Team Lead': ['ViewEmployees', 'EditEmployeeGeneralDetails', 'ApproveTimeOff', 'ManageHiring', 'AssignTraining', 'ViewCompensation'],
+    'Team Lead': ['ViewEmployees', 'EditEmployeeGeneralDetails', 'ApproveTimeOff', 'ManageHiring', 'AssignTraining', 'ViewCompensation', 'ReviewPerformance'],
     Recruiter: ['ViewEmployees', 'CreateEmployee', 'ManageHiring'],
     'Learning Coordinator': ['ViewEmployees', 'AssignTraining', 'ManageCourses', 'OrgWideAccess'],
     Employee: ['ViewEmployees'],
@@ -71,7 +72,7 @@ export const DEMO_ACCOUNTS: BuiltInDemoAccount[] = [
         role: 'Team Lead',
         employeeId: 1,
         password: DEMO_PASSWORD,
-        summary: 'For her own team: approves time off, edits roles, assigns training, sees pay and proposes raises. Also runs hiring.',
+        summary: 'For her own team: approves time off, edits roles, assigns training, writes reviews, sees pay and proposes raises. Also runs hiring.',
     },
     {
         name: 'Priya Shah',
@@ -93,7 +94,7 @@ export const DEMO_ACCOUNTS: BuiltInDemoAccount[] = [
         role: 'Employee',
         employeeId: 15,
         password: DEMO_PASSWORD,
-        summary: 'Self-service: books her own time off, works through her own training and sees her own pay and equity.',
+        summary: 'Self-service: books her own time off, works through her own training, sets her goals, writes her self review and sees her own pay.',
     },
 ];
 
@@ -169,7 +170,7 @@ export function createDemoDatabase(today = new Date()): DemoDatabase {
         details: EmployeeDetails,
     ) => employee(id, firstName, lastName, position, level, details, today);
 
-    const db: Omit<DemoDatabase, keyof CompensationData> = {
+    const db: Omit<DemoDatabase, keyof CompensationData | keyof PerformanceData> = {
         users: [],
         // Two reporting lines: Olivia Bennett heads Engineering, with Evelyn Kim's
         // Delivery team under her; Sophia Lindqvist heads Design and Quality.
@@ -282,7 +283,7 @@ export function createDemoDatabase(today = new Date()): DemoDatabase {
         courses: DEMO_COURSES.map(course => ({ ...course, modules: [...course.modules] })),
         enrollments: createDemoEnrollments(today),
     };
-    return { ...db, ...createCompensationData(db.employees, today) };
+    return { ...db, ...createCompensationData(db.employees, today), ...createPerformanceData(db.employees, today) };
 }
 
 export const DEMO_COURSES: Course[] = [

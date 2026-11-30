@@ -50,6 +50,12 @@ export const routes: Routes = [
         },
       },
       {
+        path: 'performance',
+        loadChildren: () => {
+          return import('./pages/performance/performance.routes').then((m) => m.routes);
+        },
+      },
+      {
         path: 'compensation',
         loadChildren: () => {
           return import('./pages/compensation/compensation.routes').then((m) => m.routes);

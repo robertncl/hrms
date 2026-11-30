@@ -11,10 +11,10 @@ ACME People runs as a self-contained demo: an in-browser mock API (`src/app/demo
 | Account | Signs in as | User type | What they can do |
 | --- | --- | --- | --- |
 | `admin@acme.com` | Alex Morgan | HR Administrator | Everything, including changing private details, pay and equity, and removing people. |
-| `lead@acme.com` | Olivia Bennett | Team Lead | For the people who report to her, directly or through another manager: approves time off, assigns training, sees pay and equity and proposes salary changes for HR to decide, and edits their job title, department, role, level, location and manager, but not their private details. Also runs hiring. Can't add or remove people or change the course catalog. |
+| `lead@acme.com` | Olivia Bennett | Team Lead | For the people who report to her, directly or through another manager: approves time off, assigns training, writes performance reviews and sets goals, sees pay and equity and proposes salary changes for HR to decide, and edits their job title, department, role, level, location and manager, but not their private details. Also runs hiring. Can't add or remove people or change the course catalog. |
 | `recruiter@acme.com` | Priya Shah | Recruiter | Runs the hiring board and adds new hires to People. Can't edit or remove people, approve time off or assign training. |
 | `learning@acme.com` | Jordan Ellis | Learning Coordinator | Owns the course catalog and assigns training to anyone. Read-only everywhere else, with no access to Hiring. |
-| `employee@acme.com` | Charlotte Dubois | Employee | Self-service: books and withdraws her own time off, sees her own leave balances, pay and equity, records progress on her own training, and sees her own private details. Read-only directory, no Hiring. |
+| `employee@acme.com` | Charlotte Dubois | Employee | Self-service: books and withdraws her own time off, sees her own leave balances, pay and equity, keeps her own goals, writes her self review, records progress on her own training, and sees her own private details. Read-only directory, no Hiring. |
 
 Olivia Bennett and Charlotte Dubois are also people in the directory (Charlotte reports to Olivia), so their accounts see "their own" time off and training. The other three are HR and talent staff, who aren't in the directory, so they have no time off or training of their own.
 
@@ -38,6 +38,8 @@ Each user type is a set of permissions (`ROLE_PERMISSIONS` in `src/app/demo/demo
 | Act for anyone in the company, not only your own reports (`OrgWideAccess`) | ✓ | | | ✓ | |
 | See other people's pay and equity, and propose salary changes (`ViewCompensation`) | ✓ | ✓ | | | |
 | Change salaries, decide proposals, grant equity, and set pay bands and the share price (`ManageCompensation`) | ✓ | | | | |
+| Write the manager's side of reviews, and set other people's goals (`ReviewPerformance`) | ✓ | ✓ | | | |
+| Start and close review cycles (`ManagePerformance`) | ✓ | | | | |
 
 Without `ApproveTimeOff`, people book time off only for themselves and can withdraw a request while it's still pending. Without `AssignTraining`, they see and update only their own training. Private details (phone and personal email) are shown only to HR and to the person themselves, and the API leaves them out of everyone else's responses.
 
@@ -60,6 +62,17 @@ Someone who joins part-way through a year gets a proportional share for that yea
 
 People › Org chart shows the reporting lines as a tree: each manager with their direct reports, how many people are in their whole team, and who is away today. Teams collapse and expand, and searching by name, job title or department narrows the chart to the matches and the managers above them. A profile's **See in org chart** link opens the chart at that person. Everyone signed in can see it; it is built from each person's manager, so it changes as soon as someone's manager does.
 
+### Performance
+
+People › Performance is for goals all year round and reviews when a cycle is open.
+
+- **Goals:** everyone keeps their own (title, how they'll know it's done, due date, progress and status: on track, at risk, off track or done). Their reviewers can add and update them too. A goal at 100% is done.
+- **Review cycles:** HR starts a cycle (a name, the period it covers and two deadlines), and everyone who had started by the end of the period gets a review, with their manager as reviewer; people with no manager are reviewed by HR. One cycle is open at a time, and once HR closes it its reviews can't change.
+- **Reviews** go self review → manager review → shared → acknowledged. Each side has a rating from 1 (below expectations) to 5 (outstanding), what went well and what to work on next, and can be saved as a draft before it is submitted. The manager's side opens once the self review is in, or once it's due. Submitting it shares the review, and the person then acknowledges it. A person never sees their manager's side before it is shared, and nobody sees someone else's draft.
+- **Who:** anyone with `ReviewPerformance` writes the manager's side for the people in their reporting line (everyone, for HR). Home lists the reviews waiting on you under a Reviews tab, and HR sees each cycle's progress and how shared ratings are spread across the scale, for calibration.
+
+The rules are in `src/app/shared/functions/performance.ts`.
+
 ### Compensation and equity
 
 Compensation is a section under People (People · Projects · Compensation) for anyone with `ViewCompensation`; everyone else with a People record gets a **Your pay** section there instead, and a pay card on their own profile.
@@ -80,6 +93,7 @@ Dates are relative to today, so the demo always looks current.
 - **Hiring:** 10 candidates across the board: three in CV screening, two being scheduled, two waiting on interview feedback, one with an offer out, one onboarding and one rejected.
 - **Learning:** 8 courses, of which three are mandatory (welcome, security and respect at work). There are about 75 enrollments, three of them overdue (James O'Connor, Isabella Rossi and Charlotte Dubois).
 - **Projects:** four projects and two sub-projects, with their teams.
+- **Performance:** a closed mid-year check-in with everyone's reviews acknowledged, and an open year-end review. Charlotte hasn't written her self review yet; Liam Chen, Noah Kowalski and Amelia García have, so theirs wait on Olivia. Lucas Moreau's and Henry Silva's are shared, and Ava Patel and Mia Okafor have acknowledged theirs. 11 people have goals, some at risk.
 - **Pay:** everyone has a hire salary and up to three yearly reviews on 1 April. Lucas Moreau and Mia Okafor (Lisbon) are paid below their bands and Benjamin Haddad above his. Two raises are waiting for HR: Olivia's for Liam Chen and Sophia's for Mia; Olivia's earlier one for Ethan Novak was declined.
 - **Equity:** 14 grants. Most long-serving people have options at the share price of the day they joined, and some have exercised part of them. Charlotte has RSUs and Harper Nguyen options that haven't reached their cliff, and Olivia has an RSU refresher. The share price has risen from $0.85 to $9.40 over five valuations.
 
@@ -89,6 +103,8 @@ Dates are relative to today, so the demo always looks current.
 - **As the Recruiter,** move a candidate through the board, then create Nora Fitzgerald's employee record from onboarding. She is enrolled in the mandatory courses automatically.
 - **As the Learning Coordinator,** create a course and assign it to the overdue people.
 - **As the Employee,** open People › Your pay to see Charlotte's salary and her RSUs waiting on their cliff. Book time off (it can only be for Charlotte) and watch the form count working days against what she has left; ask for more than that and it won't send. Withdraw the request, and log a module on her overdue security course.
+- **As the Employee,** open People › Performance, save a draft of Charlotte's self review, then submit it. Sign in as the Team Lead and it is waiting on Home.
+- **As the Team Lead,** write and share Liam's review from People › Performance, and update his goals on the same page.
 - **As anyone,** open People › Org chart and search for "release": the chart narrows to Henry Silva and the two managers above him.
 - **As the HR Administrator,** approve Olivia's raise for Liam from Home, filter Compensation to people below their band, grant Henry Silva options, record an exercise for Liam, or edit a pay band. Filter People by department, change someone's phone number, or remove a person.
 
@@ -101,6 +117,7 @@ To point the app at a real API instead, set `demo: false` and `apiUrl` in `src/e
 - `POST /api/auth/login`, `POST /api/auth/logout` and `POST /api/auth/register`.
 - `GET /api/auth/session`, which returns the signed-in user and their current permissions. The app calls it at startup, so a role change takes effect without signing out, and an expired session sends you back to sign in.
 - `/courses` and `/enrollments` for learning, filterable by `courseId` and `employeeId`. The API derives each enrollment's `status` and `progress` from `completedModules`.
+- `/goals`, `/review-cycles` and `/reviews`. Goals and reviews come back only for the caller and the people they review, with drafts and unshared manager reviews left out. A review changes one step at a time through `PATCH /reviews/:id` with `{ self, submit }`, `{ manager, submit }` or `{ acknowledge: true }`; starting a cycle (`POST /review-cycles`) creates everyone's reviews.
 - `/salary-changes` and `/stock-grants`, filterable by `employeeId`, return only the records the caller may see. `/pay-bands` and `/share-prices` are readable by everyone signed in.
 - `GET /leave-balances?employeeId=&year=`, which returns the allowance, days taken, days pending and days remaining per leave type. Without `employeeId` it returns everyone the caller may see: themselves, plus the people they approve time off for. `year` defaults to the current year.
 

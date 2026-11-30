@@ -17,6 +17,9 @@ import { leaveBalances, leaveProblem, workingDays } from '../shared/functions/le
 import { PAY_CHANGE_STATUSES, PAY_CURRENCIES, PayBand, SalaryChange } from '../infrastructure/types/compensation';
 import { bandProblem, salaryChangeProblem } from '../shared/functions/pay';
 import { grantProblem, sharePriceProblem } from '../shared/functions/equity';
+import { Review, ReviewCycle, ReviewPart } from '../infrastructure/types/performance';
+import { cycleProblem, goalProblem, managerCanWrite, reviewPartProblem, reviewStage, settleGoal } from '../shared/functions/performance';
+import { StoredReview } from './demo-performance';
 import {
     DEMO_ACCOUNTS,
     DEMO_DOMAIN,
@@ -38,10 +41,14 @@ type Result = { status: number; body: unknown };
 const COLLECTIONS: Collection[] = [
     'employees', 'projects', 'candidates', 'time-off-requests', 'courses', 'enrollments',
     'pay-bands', 'salary-changes', 'stock-grants', 'share-prices',
+    'goals', 'review-cycles', 'reviews',
 ];
 
 /** Collections of one person's pay: each row is seen only by them and whoever may see their pay. */
 const PAY_RECORDS: Collection[] = ['salary-changes', 'stock-grants'];
+
+/** Collections of one person's performance: seen by them, whoever reviews them, and HR. */
+const PERFORMANCE_RECORDS: Collection[] = ['goals', 'reviews'];
 
 /** New hires get every mandatory course, due this many days after they start. */
 const MANDATORY_COURSE_DUE_DAYS = 30;
@@ -63,6 +70,8 @@ const ACTIONS: Record<Permissions, string> = {
     OrgWideAccess: 'act outside your own team',
     ViewCompensation: "see or propose other people's pay",
     ManageCompensation: 'change pay or equity',
+    ReviewPerformance: "review other people's performance",
+    ManagePerformance: 'run review cycles',
 };
 const forbidden = (permission: Permissions): Result => fail(403, `Your role can't ${ACTIONS[permission]}.`);
 const outsideTeam = (): Result => fail(403, 'You can only do this for people who report to you.');
@@ -269,7 +278,36 @@ export class DemoBackend {
             }
             case 'stock-grants':
                 return method === 'GET' ? null : need('ManageCompensation') ?? covered();
+            case 'goals':
+                // Reads are filtered row by row (see seesPerformance).
+                if (method === 'GET') return null;
+                // Everyone keeps their own goals; reviewers keep their reports'.
+                if (own(subject) && (!moved || own(body['employeeId']))) return null;
+                return need('ReviewPerformance') ?? covered();
+            case 'review-cycles':
+                return method === 'GET' ? null : need('ManagePerformance');
+            case 'reviews':
+                if (method === 'GET') return null;
+                if (method === 'POST') return fail(405, 'Reviews are created when a cycle starts.');
+                if (method === 'DELETE') return need('ManagePerformance');
+                if (method === 'PUT') return fail(405, 'Change a review one step at a time, with PATCH.');
+                // PATCH: who may do what depends on the step (see updateReview).
+                return null;
         }
+    }
+
+    /** Whether `account` may see `employeeId`'s goals and reviews: their own, or anyone in scope who reviews. */
+    private seesPerformance(account: DemoAccount, employeeId: unknown): boolean {
+        if (account.employeeId !== undefined && employeeId === account.employeeId) return true;
+        const permissions = permissionsFor(account.role);
+        return (permissions.ReviewPerformance || permissions.ManagePerformance)
+            && typeof employeeId === 'number' && inScope(this.scope(account), employeeId);
+    }
+
+    private seesRow(account: DemoAccount, collection: Collection, row: Row): boolean {
+        if (PAY_RECORDS.includes(collection)) return this.seesPay(account, row['employeeId']);
+        if (PERFORMANCE_RECORDS.includes(collection)) return this.seesPerformance(account, row['employeeId']);
+        return true;
     }
 
     /** Whether `account` may see `employeeId`'s pay and equity: their own, or anyone in scope with ViewCompensation. */
@@ -352,7 +390,7 @@ export class DemoBackend {
                 case 'GET':
                     // Filter what the caller may see, so a filter can't probe hidden fields.
                     return ok(rows
-                        .filter(row => !PAY_RECORDS.includes(collection) || this.seesPay(account, row['employeeId']))
+                        .filter(row => this.seesRow(account, collection, row))
                         .map(row => this.view(collection, row, account))
                         .filter(row => matches(row as Row, query)));
                 case 'POST': {
@@ -362,18 +400,25 @@ export class DemoBackend {
                         // Booking and deciding are separate steps: nobody books leave already approved.
                         ...(collection === 'time-off-requests' ? { status: 'Pending' } : {}),
                         ...(collection === 'salary-changes' ? this.newSalaryChangeStamp(account) : {}),
+                        ...(collection === 'goals' ? { updatedBy: account.name, updatedAt: daysFromToday(0) } : {}),
+                        ...(collection === 'review-cycles' ? { status: 'Open', startedAt: daysFromToday(0) } : {}),
                         id: nextId(rows),
                     } as Row;
                     for (const key of Object.keys(created)) {
                         if (created[key] === undefined) delete created[key];
                     }
-                    const rejection = this.validateCreate(collection, body) ?? this.validatePay(collection, created);
+                    if (collection === 'goals') Object.assign(created, settleGoal(created as unknown as { progress: number; status: 'Done' }));
+                    const rejection = this.validateCreate(collection, body) ?? this.validatePay(collection, created)
+                        ?? this.validatePerformance(collection, created);
                     if (rejection) {
                         return rejection;
                     }
                     rows.push(this.normalize(collection, created));
                     if (collection === 'employees') {
                         this.enrollInMandatoryCourses(created.id);
+                    }
+                    if (collection === 'review-cycles') {
+                        this.startCycle(created as unknown as ReviewCycle);
                     }
                     return ok(this.view(collection, rows[rows.length - 1], account), 201);
                 }
@@ -382,8 +427,8 @@ export class DemoBackend {
             }
         }
 
-        // Someone else's pay is as good as missing: don't confirm it exists.
-        if (index === -1 || (PAY_RECORDS.includes(collection) && !this.seesPay(account, rows[index]['employeeId']))) {
+        // Someone else's pay or review is as good as missing: don't confirm it exists.
+        if (index === -1 || !this.seesRow(account, collection, rows[index])) {
             return fail(404, `No ${collection} record with id ${idSegment}`);
         }
 
@@ -392,6 +437,9 @@ export class DemoBackend {
                 return ok(this.view(collection, rows[index], account));
             case 'PATCH':
             case 'PUT': {
+                if (collection === 'reviews') {
+                    return this.updateReview(account, rows[index] as unknown as StoredReview & Row, body);
+                }
                 const next = (req.method === 'PATCH'
                     ? { ...rows[index], ...body, id: rows[index].id }
                     : { ...body, id: rows[index].id }) as Row;
@@ -404,8 +452,12 @@ export class DemoBackend {
                 if (collection === 'salary-changes') {
                     this.stampDecision(before, next, account);
                 }
+                if (collection === 'goals') {
+                    Object.assign(next, settleGoal(next as unknown as { progress: number; status: 'Done' }), { updatedBy: account.name, updatedAt: daysFromToday(0) });
+                }
                 const refused = (checkBalance ? this.leaveRefusal(next as unknown as TimeOffRequest, true) : null)
-                    ?? this.validatePay(collection, next, before);
+                    ?? this.validatePay(collection, next, before)
+                    ?? this.validatePerformance(collection, next, before);
                 if (refused) {
                     return refused;
                 }
@@ -420,6 +472,9 @@ export class DemoBackend {
                 if (collection === 'courses') {
                     this.db.enrollments = this.db.enrollments.filter(e => e.courseId !== id);
                 }
+                if (collection === 'review-cycles') {
+                    this.db.reviews = this.db.reviews.filter(r => r.cycleId !== id);
+                }
                 return ok({});
             default:
                 return fail(405, 'Method not allowed');
@@ -429,6 +484,17 @@ export class DemoBackend {
     /** Returns a copy of the row as `account` may see it, with derived fields filled in. */
     private view(collection: Collection, row: Row, account: DemoAccount): unknown {
         const copy = structuredClone(row);
+        if (collection === 'reviews') {
+            const review = copy as unknown as Review;
+            review.stage = reviewStage(review);
+            // The person sees their manager's side once it is shared; everyone
+            // else sees their self review once it is submitted. Drafts stay private.
+            if (row['employeeId'] === account.employeeId) {
+                if (!review.manager?.submittedAt) delete review.manager;
+            } else if (!review.self?.submittedAt) {
+                delete review.self;
+            }
+        }
         if (collection === 'employees') {
             // Phone and personal email are for HR and the person themselves.
             if (!permissionsFor(account.role).EditEmployeePrivateDetails && row.id !== account.employeeId) {
@@ -452,6 +518,89 @@ export class DemoBackend {
                 : enrollment.completedModules >= total ? 'Completed' : 'In progress';
         }
         return copy;
+    }
+
+    /** Checks a goal or cycle as it would be saved. */
+    private validatePerformance(collection: Collection, row: Row, before?: Row): Result | null {
+        if (collection === 'goals') {
+            if (!this.db.employees.some(e => e.id === row['employeeId'])) return fail(400, 'Unknown employee');
+            const problem = goalProblem(row);
+            return problem ? fail(422, problem) : null;
+        }
+        if (collection === 'review-cycles') {
+            const problem = cycleProblem(row);
+            if (problem) return fail(422, problem);
+            if (!['Open', 'Closed'].includes(row['status'] as string)) return fail(400, 'Unknown status');
+            if (before && before['status'] === 'Closed' && row['status'] === 'Open') {
+                return fail(409, "A closed cycle can't be reopened.");
+            }
+            const otherOpen = this.db['review-cycles'].some(c => c.id !== row.id && c.status === 'Open');
+            if (row['status'] === 'Open' && otherOpen) return fail(409, 'Close the open cycle before starting another.');
+        }
+        return null;
+    }
+
+    /** A new cycle gives everyone who had started by its end a review, with their manager as reviewer. */
+    private startCycle(cycle: ReviewCycle) {
+        for (const person of this.db.employees) {
+            if (person.startDate && person.startDate > cycle.periodEnd) continue;
+            this.db.reviews.push({
+                id: nextId(this.db.reviews),
+                cycleId: cycle.id,
+                employeeId: person.id,
+                ...(person.managerId ? { reviewerId: person.managerId } : {}),
+            });
+        }
+    }
+
+    /**
+     * One step of a review: the person writes or submits their side, a
+     * reviewer writes or submits theirs (which shares it), or the person
+     * acknowledges what was shared. Each step checks who is asking.
+     */
+    private updateReview(account: DemoAccount, review: StoredReview & Row, body: Record<string, unknown>): Result {
+        const cycle = this.db['review-cycles'].find(c => c.id === review.cycleId);
+        if (!cycle || cycle.status !== 'Open') {
+            return fail(409, 'This review cycle is closed, so its reviews can no longer change.');
+        }
+        const today = daysFromToday(0);
+        const isSelf = account.employeeId === review.employeeId;
+        const submit = body['submit'] === true;
+        const part = (input: Partial<ReviewPart>): ReviewPart => ({
+            ...(input.rating ? { rating: input.rating } : {}),
+            highlights: input.highlights ?? '',
+            growth: input.growth ?? '',
+            ...(submit ? { submittedAt: today, author: account.name } : {}),
+        });
+
+        if ('self' in body) {
+            if (!isSelf) return fail(403, 'Only the person being reviewed writes their self review.');
+            if (review.self?.submittedAt) return fail(409, 'The self review has already been submitted.');
+            const problem = reviewPartProblem(body['self'] as Partial<ReviewPart>, submit);
+            if (problem) return fail(422, problem);
+            review.self = part(body['self'] as Partial<ReviewPart>);
+        } else if ('manager' in body) {
+            if (isSelf) return fail(403, "You can't write the manager's side of your own review.");
+            const permissions = permissionsFor(account.role);
+            if (!permissions.ReviewPerformance && !permissions.ManagePerformance) return forbidden('ReviewPerformance');
+            if (!inScope(this.scope(account), review.employeeId)) return outsideTeam();
+            if (!managerCanWrite(review, cycle, today)) {
+                return fail(409, review.manager?.submittedAt
+                    ? 'This review has already been shared.'
+                    : "The manager's review opens once the self review is in, or once it is due.");
+            }
+            const problem = reviewPartProblem(body['manager'] as Partial<ReviewPart>, submit);
+            if (problem) return fail(422, problem);
+            review.manager = part(body['manager'] as Partial<ReviewPart>);
+        } else if (body['acknowledge'] === true) {
+            if (!isSelf) return fail(403, 'Only the person being reviewed acknowledges it.');
+            if (!review.manager?.submittedAt) return fail(409, 'There is nothing to acknowledge until the review is shared.');
+            if (review.acknowledgedAt) return fail(409, 'This review is already acknowledged.');
+            review.acknowledgedAt = today;
+        } else {
+            return fail(400, 'Send one step: self, manager or acknowledge.');
+        }
+        return ok(this.view('reviews', review, account));
     }
 
     /** Who asked for a salary change: HR's are recorded as decided, a lead's wait for HR. */
@@ -576,6 +725,8 @@ export class DemoBackend {
         this.db['time-off-requests'] = this.db['time-off-requests'].filter(r => r.employeeId !== employeeId);
         this.db['salary-changes'] = this.db['salary-changes'].filter(c => c.employeeId !== employeeId);
         this.db['stock-grants'] = this.db['stock-grants'].filter(g => g.employeeId !== employeeId);
+        this.db.goals = this.db.goals.filter(g => g.employeeId !== employeeId);
+        this.db.reviews = this.db.reviews.filter(r => r.employeeId !== employeeId);
         for (const project of this.db.projects) {
             project.employees = project.employees.filter(id => id !== employeeId);
         }
@@ -635,6 +786,13 @@ function migrate(stored: Partial<DemoDatabase>): DemoDatabase {
         db['salary-changes'] = seed['salary-changes'].filter(c => employeeIds.has(c.employeeId));
         db['stock-grants'] = seed['stock-grants'].filter(g => employeeIds.has(g.employeeId));
     }
+    // Performance arrived later still.
+    if (!Array.isArray(stored.goals) || !Array.isArray(stored['review-cycles']) || !Array.isArray(stored.reviews)) {
+        const employeeIds = new Set(db.employees.map(e => e.id));
+        db['review-cycles'] = seed['review-cycles'];
+        db.goals = seed.goals.filter(g => employeeIds.has(g.employeeId));
+        db.reviews = seed.reviews.filter(r => employeeIds.has(r.employeeId));
+    }
     if (!Array.isArray(stored.courses) || !Array.isArray(stored.enrollments)) {
         const employeeIds = new Set(db.employees.map(e => e.id));
         db.courses = seed.courses;
@@ -691,9 +849,13 @@ function defaultsFor(collection: Collection): Record<string, unknown> {
             return { completedModules: 0, assignedAt: daysFromToday(0) };
         case 'stock-grants':
             return { exercisedShares: 0 };
+        case 'goals':
+            return { progress: 0, status: 'On track' };
         case 'salary-changes':
         case 'pay-bands':
         case 'share-prices':
+        case 'review-cycles':
+        case 'reviews':
             return {};
     }
 }

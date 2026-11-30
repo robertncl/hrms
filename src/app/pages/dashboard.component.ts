@@ -10,6 +10,7 @@ import { CandidateService } from '../services/candidate.service';
 import { CourseService } from '../services/course.service';
 import { EnrollmentService } from '../services/enrollment.service';
 import { CompensationService } from '../services/compensation.service';
+import { PerformanceService } from '../services/performance.service';
 import { AuthService } from '../services/auth.service';
 import { PermissionsService } from '../services/permissions.service';
 import { Employee } from '../infrastructure/types/employee';
@@ -329,6 +330,8 @@ export class DashboardComponent {
   private readonly canAssign = this.permissions.can('AssignTraining');
   private readonly orgWide = this.permissions.can('OrgWideAccess');
   private readonly canDecidePay = this.permissions.can('ManageCompensation');
+  private readonly canReview = this.permissions.can('ReviewPerformance');
+  private readonly performanceService = inject(PerformanceService);
   private readonly compensationService = inject(CompensationService);
   canAddPeople = this.permissions.can('CreateEmployee');
   /** Approvers book for anyone; everyone else only for themselves. */
@@ -341,6 +344,7 @@ export class DashboardComponent {
     employeeId: this.user()?.employeeId,
     orgWide: this.orgWide(),
     canDecidePay: this.canDecidePay(),
+    canReview: this.canReview(),
   }));
 
   readonly today = new Date();
@@ -367,6 +371,9 @@ export class DashboardComponent {
           courses: this.courseService.getCourses(),
           // Only HR decides pay, so only HR needs the proposals.
           salaryChanges: this.canDecidePay() ? this.compensationService.getSalaryChanges() : of([]),
+          // Everyone may have a review of their own; the API sends only what they may see.
+          reviews: this.performanceService.getReviews(),
+          cycles: this.performanceService.getCycles(),
         }),
       ),
     ),
@@ -414,6 +421,7 @@ export class DashboardComponent {
       this.enrollments(),
       this.courses(),
       this.data()?.salaryChanges ?? [],
+      { reviews: this.data()?.reviews ?? [], cycles: this.data()?.cycles ?? [] },
       this.viewer(),
     ),
   );
@@ -430,6 +438,7 @@ export class DashboardComponent {
       // Training items are either everyone's (assigners) or your own (if you have a People record).
       { kind: 'training' as QueueKind, label: 'Training', count: counts.training, shown: this.canAssign() || this.viewer().employeeId !== undefined },
       { kind: 'pay' as QueueKind, label: 'Pay', count: counts.pay, shown: this.canDecidePay() },
+      { kind: 'reviews' as QueueKind, label: 'Reviews', count: counts.reviews, shown: counts.reviews > 0 },
     ].filter((tab) => tab.shown);
   });
 
