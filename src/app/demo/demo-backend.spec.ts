@@ -16,6 +16,8 @@ import { sharePriceOn, vestedShares } from '../shared/functions/equity';
 import { Goal, Review, ReviewCycle } from '../infrastructure/types/performance';
 import { Journey, JourneyTask } from '../infrastructure/types/journey';
 import { AuditPage } from '../infrastructure/types/audit';
+import { DocumentRecord } from '../infrastructure/types/document';
+import { makePdf, toDataUrl } from '../shared/functions/documents';
 
 describe('DemoBackend', () => {
   let http: HttpClient;
@@ -1421,6 +1423,117 @@ describe('DemoBackend', () => {
       localStorage.setItem('acme-people-db', JSON.stringify(old));
       const migrated = TestBed.runInInjectionContext(() => new DemoBackend());
       expect((migrated as unknown as { db: typeof seed }).db['audit-log'].length).toBe(seed['audit-log'].length);
+    });
+  });
+
+  describe('documents', () => {
+    const docs = (query = '') => request(http.get<DocumentRecord[]>(`/documents${query}`));
+    const file = (id: number) => request(http.get<{ content: string; fileName: string; mimeType: string }>(`/documents/${id}/content`));
+    const pdf = makePdf('Certificate', ['Passed']);
+    const upload = (extra: Record<string, unknown> = {}) => ({
+      employeeId: 15, title: 'AWS certificate', fileName: 'aws.pdf', category: 'Certificate', mimeType: 'application/pdf',
+      size: pdf.length, content: toDataUrl(pdf, 'application/pdf'), ...extra,
+    });
+    const message = async (promise: Promise<unknown>) => {
+      try {
+        await promise;
+        return 'allowed';
+      } catch (error) {
+        const { status, error: body } = error as HttpErrorResponse;
+        return `${status} ${body?.message ?? ''}`.trim();
+      }
+    };
+    const docOf = (employeeId: number | undefined, category: string) => seed.documents.find((d) => d.employeeId === employeeId && d.category === category)!;
+
+    it('should show everyone the policies, and personal documents only to the person and HR', async () => {
+      await signIn('employee@acme.com');
+      const mine = await docs();
+      expect(new Set(mine.map((d) => d.employeeId ?? 'company'))).toEqual(new Set(['company', 15]));
+      await signIn('lead@acme.com');
+      expect((await docs()).filter((d) => d.employeeId !== undefined).every((d) => d.employeeId === 1)).toBeTrue();
+      expect(await message(file(docOf(15, 'Payslip').id))).toContain('404');
+      await signIn('admin@acme.com');
+      expect((await docs('?employeeId=15')).length).toBe(4);
+    });
+
+    it('should never list a file, only fetch it on its own, logging personal ones', async () => {
+      expect((await docs()).some((d) => 'content' in d)).toBeFalse();
+      const payslip = docOf(15, 'Payslip');
+      const fetched = await file(payslip.id);
+      expect(fetched.mimeType).toBe('application/pdf');
+      expect(atob(fetched.content.split(',')[1]).startsWith('%PDF-')).toBeTrue();
+      const entry = (await request(http.get<AuditPage>('/audit-log?limit=1'))).entries[0];
+      expect(entry).toEqual(jasmine.objectContaining({ action: 'Downloaded', employeeId: 15, summary: `Downloaded document “${payslip.title}” for Charlotte Dubois` }));
+      expect(JSON.stringify(entry)).not.toContain('base64');
+    });
+
+    it('should let people file their own certificates and identity documents, and remove them again', async () => {
+      await signIn('employee@acme.com');
+      const filed = await request(http.post<DocumentRecord>('/documents', upload({ uploadedBy: 'HR', uploadedAt: '2000-01-01', fileName: '../../secret.pdf' })));
+      expect(filed).toEqual(jasmine.objectContaining({ uploadedBy: 'Charlotte Dubois', uploadedAt: daysFromToday(0), uploadedById: 15, fileName: 'secret.pdf' }));
+      expect('content' in filed).toBeFalse();
+      expect(await message(request(http.delete(`/documents/${filed.id}`)))).toBe('allowed');
+      // HR's documents about her stay put.
+      expect(await message(request(http.delete(`/documents/${docOf(15, 'Payslip').id}`)))).toBe("403 Your role can't file other people's documents.");
+    });
+
+    it("should leave contracts, payslips, policies and other people's documents to HR", async () => {
+      await signIn('employee@acme.com');
+      const refusal = '403 Only HR files contracts, payslips and policies, or documents for someone else.';
+      expect(await message(request(http.post('/documents', upload({ category: 'Payslip' }))))).toBe(refusal);
+      expect(await message(request(http.post('/documents', upload({ employeeId: 2 }))))).toBe(refusal);
+      expect(await message(request(http.post('/documents', upload({ employeeId: undefined, category: 'Policy' }))))).toBe(refusal);
+      await signIn('admin@acme.com');
+      expect(await message(request(http.post('/documents', upload({ employeeId: 2, category: 'Payslip' }))))).toBe('allowed');
+    });
+
+    it('should refuse files that are not what they claim', async () => {
+      const html = '<script>alert(1)</script>';
+      expect(await message(request(http.post('/documents', upload({ content: toDataUrl(html, 'application/pdf'), size: html.length })))))
+        .toBe("422 That file isn't really a PDF.");
+      expect(await message(request(http.post('/documents', upload({ mimeType: 'text/html', fileName: 'x.html' })))))
+        .toBe('422 Upload a PDF, PNG, JPEG or plain-text file.');
+      expect(await message(request(http.post('/documents', upload({ employeeId: 999 }))))).toBe('400 Unknown employee');
+    });
+
+    it('should stop when the demo storage is full', async () => {
+      const big = 'x'.repeat(500 * 1024);
+      const text = (i: number) => upload({ mimeType: 'text/plain', fileName: `f${i}.txt`, content: toDataUrl(big, 'text/plain'), size: big.length });
+      let last = 'allowed';
+      for (let i = 0; i < 8 && last === 'allowed'; i++) last = await message(request(http.post('/documents', text(i))));
+      expect(last).toBe('413 Document storage is full (3.0 MB in this demo). Remove a document first.');
+    });
+
+    it('should let each person acknowledge a policy once, and log it', async () => {
+      const policy = seed.documents.find((d) => d.title === 'Code of conduct')!;
+      await signIn('employee@acme.com');
+      const acked = await request(http.patch<DocumentRecord>(`/documents/${policy.id}`, { acknowledge: true }));
+      expect(acked.acknowledgements!.at(-1)).toEqual({ employeeId: 15, at: daysFromToday(0) });
+      expect(await message(request(http.patch(`/documents/${policy.id}`, { acknowledge: true })))).toBe("409 You've already acknowledged this.");
+      expect(await message(request(http.patch(`/documents/${policy.id}`, { title: 'Mine now' }))))
+        .toBe('400 Documents only change by being acknowledged. Upload a new one to replace it.');
+      const expenses = seed.documents.find((d) => d.title === 'Expenses policy')!;
+      expect(await message(request(http.patch(`/documents/${expenses.id}`, { acknowledge: true })))).toBe("409 This document doesn't need acknowledging.");
+      await signIn('recruiter@acme.com');
+      expect(await message(request(http.patch(`/documents/${policy.id}`, { acknowledge: true })))).toBe('403 Only people in the directory acknowledge policies.');
+      await signIn('admin@acme.com');
+      expect((await request(http.get<AuditPage>('/audit-log?q=acknowledged&limit=1'))).entries[0].summary).toBe('Acknowledged document “Code of conduct”');
+    });
+
+    it("should remove someone's documents with them", async () => {
+      await request(http.delete('/employees/15'));
+      expect(await docs('?employeeId=15')).toEqual([]);
+    });
+
+    it('should add documents to demo data saved before they existed', () => {
+      const old = createDemoDatabase() as unknown as Record<string, unknown> & { employees: Employee[] };
+      delete old['documents'];
+      old.employees = old.employees.filter((e) => e.id !== 15);
+      localStorage.setItem('acme-people-db', JSON.stringify(old));
+      const migrated = TestBed.runInInjectionContext(() => new DemoBackend());
+      const db = (migrated as unknown as { db: typeof seed }).db;
+      expect(db.documents.some((d) => d.employeeId === 15)).toBeFalse();
+      expect(db.documents.filter((d) => d.employeeId === undefined).length).toBe(3);
     });
   });
 });

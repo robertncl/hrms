@@ -24,6 +24,9 @@ import { Journey, JourneyTask } from '../infrastructure/types/journey';
 import { journeyProblem, offsetDate, taskProblem, tasksFor } from '../shared/functions/journeys';
 import { AuditEntry } from '../infrastructure/types/audit';
 import { appendAudit, describeChange } from './demo-audit';
+import { DocumentCategory, MAX_TOTAL_DOCUMENT_BYTES, SELF_SERVICE_CATEGORIES } from '../infrastructure/types/document';
+import { documentProblem, formatBytes, safeFileName } from '../shared/functions/documents';
+import { StoredDocument } from './demo-documents';
 import {
     DEMO_ACCOUNTS,
     DEMO_DOMAIN,
@@ -47,6 +50,7 @@ const COLLECTIONS: Collection[] = [
     'pay-bands', 'salary-changes', 'stock-grants', 'share-prices',
     'goals', 'review-cycles', 'reviews',
     'journeys', 'journey-tasks',
+    'documents',
 ];
 
 /** Collections of one person's pay: each row is seen only by them and whoever may see their pay. */
@@ -82,6 +86,7 @@ const ACTIONS: Record<Permissions, string> = {
     ManagePerformance: 'run review cycles',
     ManageJourneys: 'run onboarding and offboarding',
     ViewAuditLog: 'read the audit log',
+    ManageDocuments: "file other people's documents",
 };
 const forbidden = (permission: Permissions): Result => fail(403, `Your role can't ${ACTIONS[permission]}.`);
 const outsideTeam = (): Result => fail(403, 'You can only do this for people who report to you.');
@@ -136,6 +141,8 @@ export class DemoBackend {
             result = this.balances(req, url.searchParams);
         } else if (first === 'audit-log' && !second) {
             result = this.auditLog(req, url.searchParams);
+        } else if (first === 'documents' && second && third === 'content' && rest.length === 0) {
+            result = this.documentContent(req, Number(second));
         } else if (COLLECTIONS.includes(first as Collection) && !third) {
             const collection = first as Collection;
             const rows = this.db[collection] as unknown as Row[];
@@ -399,6 +406,20 @@ export class DemoBackend {
                 return null;
             case 'journeys':
                 return method === 'GET' ? null : need('ManageJourneys');
+            case 'documents': {
+                // Reads are filtered row by row (see seesDocument).
+                if (method === 'GET') return null;
+                if (method === 'PUT') return fail(405, 'Upload a new document instead of replacing one.');
+                // PATCH acknowledges a policy (see acknowledgeDocument).
+                if (method === 'PATCH') return null;
+                if (permissions.ManageDocuments) return null;
+                if (method === 'DELETE') {
+                    return row && own(row['uploadedById']) ? null : forbidden('ManageDocuments');
+                }
+                // POST: people file their own identity documents and certificates.
+                const selfService = own(body['employeeId']) && SELF_SERVICE_CATEGORIES.includes(body['category'] as DocumentCategory);
+                return selfService ? null : fail(403, 'Only HR files contracts, payslips and policies, or documents for someone else.');
+            }
             case 'journey-tasks':
                 if (method === 'GET') return null;
                 if (method === 'PUT') return fail(405, 'Change a task with PATCH.');
@@ -431,7 +452,44 @@ export class DemoBackend {
         if (PAY_RECORDS.includes(collection)) return this.seesPay(account, row['employeeId']);
         if (PERFORMANCE_RECORDS.includes(collection)) return this.seesPerformance(account, row['employeeId']);
         if (JOURNEY_RECORDS.includes(collection)) return this.seesJourney(account, row['employeeId']);
+        if (collection === 'documents') return this.seesDocument(account, row);
         return true;
+    }
+
+    /** Company-wide documents are for everyone; anyone else's are for them and HR only. */
+    private seesDocument(account: DemoAccount, row: Row): boolean {
+        if (row['employeeId'] === undefined || row['employeeId'] === null) return true;
+        return row['employeeId'] === account.employeeId || permissionsFor(account.role).ManageDocuments;
+    }
+
+    /** GET /documents/:id/content: the file itself, for whoever may see the document. Reading a personal one is logged. */
+    private documentContent(req: HttpRequest<unknown>, id: number): Result {
+        const account = this.signedIn(req);
+        if (!account) return fail(401, 'Your session has ended. Sign in again.');
+        if (req.method !== 'GET') return fail(405, 'Method not allowed');
+        const doc = this.db.documents.find(d => d.id === id);
+        if (!doc || !this.seesDocument(account, doc as unknown as Row)) return fail(404, `No document with id ${id}`);
+        if (doc.employeeId !== undefined) {
+            const person = this.db.employees.find(e => e.id === doc.employeeId);
+            this.audit(account, {
+                action: 'Downloaded', entity: 'documents', entityId: doc.id, employeeId: doc.employeeId,
+                summary: `Downloaded document “${doc.title}”${person ? ` for ${person.firstName} ${person.lastName}` : ''}`,
+            });
+        }
+        return ok({ content: doc.content, fileName: doc.fileName, mimeType: doc.mimeType });
+    }
+
+    /** PATCH /documents/:id with { acknowledge: true }: the one change people make to a document. */
+    private acknowledgeDocument(account: DemoAccount, doc: StoredDocument, body: Record<string, unknown>): Result {
+        if (Object.keys(body).length !== 1 || body['acknowledge'] !== true) {
+            return fail(400, 'Documents only change by being acknowledged. Upload a new one to replace it.');
+        }
+        if (!doc.requiresAcknowledgement) return fail(409, "This document doesn't need acknowledging.");
+        if (account.employeeId === undefined) return fail(403, 'Only people in the directory acknowledge policies.');
+        const acknowledgements = doc.acknowledgements ?? [];
+        if (acknowledgements.some(a => a.employeeId === account.employeeId)) return fail(409, "You've already acknowledged this.");
+        doc.acknowledgements = [...acknowledgements, { employeeId: account.employeeId, at: daysFromToday(0) }];
+        return ok(this.view('documents', doc as unknown as Row, account));
     }
 
     /** Whether `account` may see `employeeId`'s pay and equity: their own, or anyone in scope with ViewCompensation. */
@@ -531,6 +589,7 @@ export class DemoBackend {
                         ...(collection === 'journey-tasks'
                             ? { employeeId: this.db.journeys.find(j => j.id === body['journeyId'])?.employeeId, doneAt: undefined, doneBy: undefined }
                             : {}),
+                        ...(collection === 'documents' ? this.documentStamp(account, body) : {}),
                         id: nextId(rows),
                     } as Row;
                     for (const key of Object.keys(created)) {
@@ -538,7 +597,8 @@ export class DemoBackend {
                     }
                     if (collection === 'goals') Object.assign(created, settleGoal(created as unknown as { progress: number; status: 'Done' }));
                     const rejection = this.validateCreate(collection, body) ?? this.validatePay(collection, created)
-                        ?? this.validatePerformance(collection, created) ?? this.validateJourney(collection, created);
+                        ?? this.validatePerformance(collection, created) ?? this.validateJourney(collection, created)
+                        ?? this.validateDocument(collection, created);
                     if (rejection) {
                         return rejection;
                     }
@@ -575,6 +635,9 @@ export class DemoBackend {
                 }
                 if (collection === 'journey-tasks') {
                     return this.updateTask(account, rows[index] as unknown as JourneyTask & Row, body);
+                }
+                if (collection === 'documents') {
+                    return this.acknowledgeDocument(account, rows[index] as unknown as StoredDocument, body);
                 }
                 const next = (req.method === 'PATCH'
                     ? { ...rows[index], ...body, id: rows[index].id }
@@ -623,6 +686,11 @@ export class DemoBackend {
 
     /** Returns a copy of the row as `account` may see it, with derived fields filled in. */
     private view(collection: Collection, row: Row, account: DemoAccount): unknown {
+        if (collection === 'documents') {
+            // The file comes only from /documents/:id/content, never in a listing.
+            const { content: _, ...record } = row;
+            return structuredClone(record);
+        }
         const copy = structuredClone(row);
         if (collection === 'reviews') {
             const review = copy as unknown as Review;
@@ -676,6 +744,32 @@ export class DemoBackend {
             }
             const otherOpen = this.db['review-cycles'].some(c => c.id !== row.id && c.status === 'Open');
             if (row['status'] === 'Open' && otherOpen) return fail(409, 'Close the open cycle before starting another.');
+        }
+        return null;
+    }
+
+    /** Who filed a document, and a name safe to hand back as a download. Whatever the client sent. */
+    private documentStamp(account: DemoAccount, body: Record<string, unknown>): Partial<StoredDocument> {
+        const requiresAcknowledgement = body['requiresAcknowledgement'] === true;
+        return {
+            fileName: safeFileName(String(body['fileName'] ?? '')),
+            title: String(body['title'] ?? '').trim(),
+            uploadedAt: daysFromToday(0),
+            uploadedBy: account.name,
+            uploadedById: permissionsFor(account.role).ManageDocuments ? undefined : account.employeeId,
+            requiresAcknowledgement: requiresAcknowledgement || undefined,
+            acknowledgements: requiresAcknowledgement ? [] : undefined,
+        };
+    }
+
+    private validateDocument(collection: Collection, row: Row): Result | null {
+        if (collection !== 'documents') return null;
+        if (row['employeeId'] !== undefined && !this.db.employees.some(e => e.id === row['employeeId'])) return fail(400, 'Unknown employee');
+        const problem = documentProblem(row);
+        if (problem) return fail(422, problem);
+        const used = this.db.documents.reduce((sum, d) => sum + d.size, 0);
+        if (used + (row['size'] as number) > MAX_TOTAL_DOCUMENT_BYTES) {
+            return fail(413, `Document storage is full (${formatBytes(MAX_TOTAL_DOCUMENT_BYTES)} in this demo). Remove a document first.`);
         }
         return null;
     }
@@ -954,6 +1048,7 @@ export class DemoBackend {
         this.db.reviews = this.db.reviews.filter(r => r.employeeId !== employeeId);
         this.db.journeys = this.db.journeys.filter(j => j.employeeId !== employeeId);
         this.db['journey-tasks'] = this.db['journey-tasks'].filter(t => t.employeeId !== employeeId);
+        this.db.documents = this.db.documents.filter(d => d.employeeId !== employeeId);
         for (const project of this.db.projects) {
             project.employees = project.employees.filter(id => id !== employeeId);
         }
@@ -1012,6 +1107,11 @@ function migrate(stored: Partial<DemoDatabase>): DemoDatabase {
         db['share-prices'] = seed['share-prices'];
         db['salary-changes'] = seed['salary-changes'].filter(c => employeeIds.has(c.employeeId));
         db['stock-grants'] = seed['stock-grants'].filter(g => employeeIds.has(g.employeeId));
+    }
+    // Documents arrived with the audit log.
+    if (!Array.isArray(stored.documents)) {
+        const employeeIds = new Set(db.employees.map(e => e.id));
+        db.documents = seed.documents.filter(d => d.employeeId === undefined || employeeIds.has(d.employeeId));
     }
     // The audit log starts from the seed entries for data saved before it existed.
     if (!Array.isArray(stored['audit-log'])) {
@@ -1095,6 +1195,7 @@ function defaultsFor(collection: Collection): Record<string, unknown> {
         case 'reviews':
         case 'journeys':
         case 'journey-tasks':
+        case 'documents':
             return {};
     }
 }

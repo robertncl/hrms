@@ -24,6 +24,7 @@ import { LeaveBalanceService } from 'src/app/services/leave-balance.service';
 import { LeaveBalance } from 'src/app/shared/functions/leave';
 import { CompensationService } from 'src/app/services/compensation.service';
 import { JourneyService } from 'src/app/services/journey.service';
+import { DocumentService } from 'src/app/services/document.service';
 import { SalaryChange, StockGrant } from 'src/app/infrastructure/types/compensation';
 
 describe('EmployeeDetailsComponent', () => {
@@ -116,6 +117,9 @@ describe('EmployeeDetailsComponent', () => {
         { provide: EnrollmentService, useValue: mockEnrollmentService },
         { provide: LeaveBalanceService, useValue: { getBalances } },
         { provide: CompensationService, useValue: compensation },
+        { provide: DocumentService, useValue: { getDocuments: () => of([
+          { id: 9, employeeId: 1, title: 'Passport', fileName: 'p.pdf', category: 'Identity', mimeType: 'application/pdf', size: 1, uploadedAt: '2026-01-01', uploadedBy: 'x', expiresAt: '2000-01-01' },
+        ]) } },
         { provide: JourneyService, useValue: {
           getJourneys: () => of([{ id: 4, employeeId: 1, kind: 'Offboarding', date: '2099-01-31', status: 'Active' }]),
           getTasks: () => of([
@@ -379,5 +383,15 @@ describe('EmployeeDetailsComponent', () => {
     expect(card.querySelector('h2')!.textContent).toBe('Offboarding');
     expect(card.textContent!.replace(/\s+/g, ' ')).toContain('Leaves 31 Jan 2099 · 1 of 2 tasks done · 1 overdue');
     expect(card.querySelector('a[href="/journeys/4"]')).not.toBeNull();
+  });
+
+  it('should show documents to HR and the person, but not to a lead', () => {
+    const card = () => el().querySelector('[aria-labelledby="documents-title"]');
+    expect(Array.from(card()!.querySelectorAll('.plain-list li span')).map((s) => s.textContent!.trim())).toEqual(['Passport', 'Identity · expired']);
+    expect(card()!.querySelector('a[href="/documents?employeeId=1"]')).not.toBeNull();
+    render('Team Lead', 5);
+    expect(card()).toBeNull();
+    render('Employee', 1);
+    expect(card()!.querySelector('a[href="/documents"]')).not.toBeNull();
   });
 });

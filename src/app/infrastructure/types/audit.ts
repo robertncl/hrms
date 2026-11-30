@@ -1,4 +1,4 @@
-export const AUDIT_ACTIONS = ['Created', 'Updated', 'Deleted', 'Refused', 'Signed in', 'Sign-in failed', 'Signed out', 'Registered'] as const;
+export const AUDIT_ACTIONS = ['Created', 'Updated', 'Deleted', 'Downloaded', 'Refused', 'Signed in', 'Sign-in failed', 'Signed out', 'Registered'] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
 /** One field that changed, as text. Sensitive values (passwords, file contents) are never recorded. */
@@ -55,5 +55,6 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   reviews: 'Review',
   journeys: 'Onboarding',
   'journey-tasks': 'Checklist task',
+  documents: 'Document',
   session: 'Sign-in',
 };

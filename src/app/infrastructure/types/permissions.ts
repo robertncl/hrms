@@ -35,7 +35,13 @@ export type Permissions =
    */
   | 'ManageJourneys'
   /** Read the audit log: every change, refusal and sign-in, by whom and when. */
-  | 'ViewAuditLog';
+  | 'ViewAuditLog'
+  /**
+   * File and remove anyone's documents (contracts, payslips) and publish
+   * company policies. Everyone files their own identity documents and
+   * certificates without it.
+   */
+  | 'ManageDocuments';
 
 export const ALL_PERMISSION_NAMES: Permissions[] = [
   'ViewEmployees',
@@ -54,4 +60,5 @@ export const ALL_PERMISSION_NAMES: Permissions[] = [
   'ManagePerformance',
   'ManageJourneys',
   'ViewAuditLog',
+  'ManageDocuments',
 ];
