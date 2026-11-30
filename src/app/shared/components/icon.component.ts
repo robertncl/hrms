@@ -17,7 +17,8 @@ export type IconName =
   | 'x'
   | 'edit'
   | 'more-horizontal'
-  | 'chevron-down';
+  | 'chevron-down'
+  | 'chevron-right';
 
 /** Small stroke icons (Feather-style), decorative unless given a label. */
 @Component({
@@ -99,6 +100,9 @@ export type IconName =
         }
         @case ('chevron-down') {
           <svg:polyline points="6 9 12 15 18 9" />
+        }
+        @case ('chevron-right') {
+          <svg:polyline points="9 18 15 12 9 6" />
         }
       }
     </svg>

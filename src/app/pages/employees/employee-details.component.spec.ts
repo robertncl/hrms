@@ -361,4 +361,8 @@ describe('EmployeeDetailsComponent', () => {
       expect(card()).toBeNull();
     });
   });
+
+  it('should link to the person in the org chart', () => {
+    expect(el().querySelector('a[href="/employees/org?focus=1"]')!.textContent).toContain('See in org chart');
+  });
 });

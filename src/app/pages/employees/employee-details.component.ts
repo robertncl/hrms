@@ -148,7 +148,10 @@ import { PaySummary, STANDING_LABEL, paySummary } from '../compensation/compensa
 
         <div class="stack">
           <section class="card" aria-labelledby="details-title">
-            <h2 id="details-title">Details</h2>
+            <div class="card-header">
+              <h2 id="details-title">Details</h2>
+              <a class="small" routerLink="/employees/org" [queryParams]="{ focus: employee.id }">See in org chart</a>
+            </div>
             <dl class="details-list">
               <dt>Job title</dt><dd>{{ employee.jobTitle || '—' }}</dd>
               <dt>Department</dt><dd>{{ employee.department || '—' }}</dd>

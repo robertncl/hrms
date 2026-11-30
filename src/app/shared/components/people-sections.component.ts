@@ -4,7 +4,7 @@ import { AuthService } from 'src/app/services/auth.service';
 import { PermissionsService } from 'src/app/services/permissions.service';
 
 /**
- * People, Projects and Compensation share one destination in the app bar (the
+ * People, the org chart, Projects and Compensation share one destination in the app bar (the
  * ACME bar holds at most five), so their pages carry these underline tabs to
  * move between them. Compensation is there for people who can see others'
  * pay; everyone else with a People record gets their own pay instead.
@@ -13,7 +13,8 @@ import { PermissionsService } from 'src/app/services/permissions.service';
   selector: 'app-people-sections',
   template: `
     <nav class="tabs" aria-label="People sections">
-      <a class="tab" routerLink="/employees" routerLinkActive="is-active" ariaCurrentWhenActive="page">People</a>
+      <a class="tab" routerLink="/employees/list" routerLinkActive="is-active" ariaCurrentWhenActive="page">People</a>
+      <a class="tab" routerLink="/employees/org" routerLinkActive="is-active" ariaCurrentWhenActive="page">Org chart</a>
       <a class="tab" routerLink="/work/projects" routerLinkActive="is-active"
         [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page">Projects</a>
       @if (canViewPay()) {
