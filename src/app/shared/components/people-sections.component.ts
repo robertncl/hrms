@@ -25,6 +25,9 @@ import { PermissionsService } from 'src/app/services/permissions.service';
       } @else if (ownId(); as id) {
         <a class="tab" [routerLink]="['/compensation', id]" routerLinkActive="is-active" ariaCurrentWhenActive="page">Your pay</a>
       }
+      @if (canAudit()) {
+        <a class="tab" routerLink="/audit" routerLinkActive="is-active" ariaCurrentWhenActive="page">Audit log</a>
+      }
     </nav>
   `,
   styles: `:host { display: block; }`,
@@ -32,7 +35,9 @@ import { PermissionsService } from 'src/app/services/permissions.service';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PeopleSectionsComponent {
-  readonly canViewPay = inject(PermissionsService).can('ViewCompensation');
+  private readonly permissions = inject(PermissionsService);
+  readonly canViewPay = this.permissions.can('ViewCompensation');
+  readonly canAudit = this.permissions.can('ViewAuditLog');
   private readonly user = inject(AuthService).currentUser;
   readonly ownId = computed(() => this.user()?.employeeId);
 }

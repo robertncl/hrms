@@ -15,6 +15,7 @@ import { currencyFor, currentSalary } from '../shared/functions/pay';
 import { sharePriceOn, vestedShares } from '../shared/functions/equity';
 import { Goal, Review, ReviewCycle } from '../infrastructure/types/performance';
 import { Journey, JourneyTask } from '../infrastructure/types/journey';
+import { AuditPage } from '../infrastructure/types/audit';
 
 describe('DemoBackend', () => {
   let http: HttpClient;
@@ -1328,6 +1329,98 @@ describe('DemoBackend', () => {
       const db = (migrated as unknown as { db: typeof seed }).db;
       expect(db.journeys.map((j) => j.employeeId)).toEqual([15, 13]);
       expect(db['journey-tasks'].some((t) => t.employeeId === 12)).toBeFalse();
+    });
+  });
+
+  describe('audit log', () => {
+    const log = (query = '') => request(http.get<AuditPage>(`/audit-log${query}`));
+    const latest = async () => (await log('?limit=1')).entries[0];
+    const message = async (promise: Promise<unknown>) => {
+      try {
+        await promise;
+        return 'allowed';
+      } catch (error) {
+        const { status, error: body } = error as HttpErrorResponse;
+        return `${status} ${body?.message ?? ''}`.trim();
+      }
+    };
+
+    it('should record each change with who made it and what changed', async () => {
+      await request(http.patch('/employees/2', { level: 'Lead' }));
+      expect(await latest()).toEqual(jasmine.objectContaining({
+        actor: 'Alex Morgan', actorEmail: 'admin@acme.com', actorRole: 'HR Administrator', action: 'Updated',
+        entity: 'employees', entityId: 2, employeeId: 2, summary: 'Updated person Liam Chen',
+        changes: [{ field: 'level', from: 'Senior', to: 'Lead' }],
+      }));
+      expect(Date.now() - Date.parse((await latest()).at)).toBeLessThan(60_000);
+    });
+
+    it('should record creations and removals', async () => {
+      const course = await request(http.post<Course>('/courses', { title: 'Fire Safety', category: 'Compliance', format: 'Video', durationHours: 1, description: 'x', modules: ['a'] }));
+      expect((await latest()).summary).toBe('Added course “Fire Safety”');
+      await request(http.delete(`/courses/${course.id}`));
+      expect((await latest())).toEqual(jasmine.objectContaining({ action: 'Deleted', summary: 'Removed course “Fire Safety”' }));
+    });
+
+    it('should not log reads, or changes that were turned down as invalid', async () => {
+      const before = (await log()).total;
+      await request(http.get('/employees'));
+      await message(request(http.post('/goals', { employeeId: 2, title: '', dueDate: 'x', progress: 0, status: 'On track' })));
+      expect((await log()).total).toBe(before);
+    });
+
+    it('should record refusals, naming the person they were about', async () => {
+      await signIn('lead@acme.com');
+      await message(request(http.patch('/employees/3', { level: 'Lead' })));
+      await signIn('admin@acme.com');
+      const refused = (await log('?action=Refused')).entries[0];
+      expect(refused).toEqual(jasmine.objectContaining({
+        actor: 'Olivia Bennett', entity: 'employees', entityId: 3, employeeId: 3,
+        summary: 'Refused: You can only do this for people who report to you.',
+      }));
+    });
+
+    it('should record sign-ins and failed sign-ins, and never a password', async () => {
+      token = null;
+      await message(request(http.post('/api/auth/login', { email: 'lead@acme.com', password: 'hunter2' })));
+      await signIn('admin@acme.com');
+      const { entries } = await log('?entity=session&limit=2');
+      expect(entries.map((e) => e.summary)).toEqual(['Signed in', 'Failed sign-in for lead@acme.com']);
+      expect(entries[0].actor).toBe('Alex Morgan');
+      expect(JSON.stringify((await log('?limit=500')).entries)).not.toContain('hunter2');
+    });
+
+    it('should record a sign-out', async () => {
+      await request(http.post('/api/auth/logout', {}));
+      await signIn('admin@acme.com');
+      expect((await log('?entity=session&limit=2')).entries[1].summary).toBe('Signed out');
+    });
+
+    it('should filter, search and page, newest first', async () => {
+      await request(http.patch('/employees/2', { level: 'Lead' }));
+      await request(http.patch('/employees/4', { level: 'Lead' }));
+      expect((await log('?employeeId=4')).entries.every((e) => e.employeeId === 4)).toBeTrue();
+      expect((await log('?q=noah')).entries[0].summary).toBe('Updated person Noah Kowalski');
+      const firstTwo = await log('?limit=2');
+      const next = await log('?limit=2&offset=1');
+      expect(next.entries[0].id).toBe(firstTwo.entries[1].id);
+      expect(firstTwo.entries[0].id).toBeGreaterThan(firstTwo.entries[1].id);
+      expect((await log(`?from=${daysFromToday(1)}`)).total).toBe(0);
+    });
+
+    it('should be readable by HR only, and never changeable', async () => {
+      expect(await message(request(http.delete('/audit-log')))).toBe('405 The audit log is read-only.');
+      expect(await message(request(http.patch('/audit-log/1', {})))).toContain('404');
+      await signIn('lead@acme.com');
+      expect(await message(log())).toBe("403 Your role can't read the audit log.");
+    });
+
+    it('should start from the seed entries for data saved before the log existed', () => {
+      const old = createDemoDatabase() as unknown as Record<string, unknown>;
+      delete old['audit-log'];
+      localStorage.setItem('acme-people-db', JSON.stringify(old));
+      const migrated = TestBed.runInInjectionContext(() => new DemoBackend());
+      expect((migrated as unknown as { db: typeof seed }).db['audit-log'].length).toBe(seed['audit-log'].length);
     });
   });
 });

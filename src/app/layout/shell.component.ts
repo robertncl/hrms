@@ -36,7 +36,7 @@ type NavItem = {
  */
 const NAV_ITEMS: NavItem[] = [
   { label: 'Home', link: '/dashboard', match: ['/dashboard'] },
-  { label: 'People', link: '/employees', match: ['/employees', '/work/projects', '/compensation', '/performance', '/journeys'] },
+  { label: 'People', link: '/employees', match: ['/employees', '/work/projects', '/compensation', '/performance', '/journeys', '/audit'] },
   { label: 'Time off', link: '/work/time-off', match: ['/work/time-off'] },
   { label: 'Hiring', link: '/recruitment', match: ['/recruitment'], permission: 'ManageHiring' },
   { label: 'Learning', link: '/learning', match: ['/learning'] },

@@ -153,7 +153,12 @@ import { PaySummary, STANDING_LABEL, paySummary } from '../compensation/compensa
           <section class="card" aria-labelledby="details-title">
             <div class="card-header">
               <h2 id="details-title">Details</h2>
-              <a class="small" routerLink="/employees/org" [queryParams]="{ focus: employee.id }">See in org chart</a>
+              <span class="header-links">
+                <a class="small" routerLink="/employees/org" [queryParams]="{ focus: employee.id }">See in org chart</a>
+                @if (canAudit()) {
+                  <a class="small" routerLink="/audit" [queryParams]="{ employeeId: employee.id }">History</a>
+                }
+              </span>
             </div>
             <dl class="details-list">
               <dt>Job title</dt><dd>{{ employee.jobTitle || '—' }}</dd>
@@ -317,6 +322,7 @@ import { PaySummary, STANDING_LABEL, paySummary } from '../compensation/compensa
     `,
   styles: `
     .journey-note { margin: var(--acme-space-2) 0 0; }
+    .header-links { display: flex; gap: var(--acme-space-3); }
     .late { color: var(--acme-color-danger); }
     .profile-head {
       display: flex;
@@ -441,6 +447,7 @@ export class EmployeeDetailsComponent implements OnInit {
   private readonly leaveBalanceService = inject(LeaveBalanceService);
   private readonly compensationService = inject(CompensationService);
   private readonly canViewPay = this.permissions.can('ViewCompensation');
+  readonly canAudit = this.permissions.can('ViewAuditLog');
   private payLoading?: Subscription;
   private readonly journeyService = inject(JourneyService);
   private journeyLoading?: Subscription;
