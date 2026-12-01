@@ -3,12 +3,14 @@ import { EmployeeListComponent } from './employee-list.component';
 import { EmployeeDetailsComponent } from './employee-details.component';
 import { EditEmployeeComponent } from './edit-employee.component';
 import { CreateEmployeeComponent } from './create-employee.component';
+import { OrgChartComponent } from './org-chart.component';
 import { employeeDetailsResolver } from 'src/app/shared/resolvers/employee-details.resolver';
 import { permissionGuard } from 'src/app/shared/guards/permission.guard';
 
 export const routes: Routes = [
     { path: '', redirectTo: 'list', pathMatch: 'full' },
     { path: 'list', component: EmployeeListComponent, title: 'Employees' },
+    { path: 'org', component: OrgChartComponent, title: 'Org chart' },
     {
         path: 'details/:id',
         component: EmployeeDetailsComponent,

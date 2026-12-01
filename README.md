@@ -56,6 +56,10 @@ Leave is counted in working days: weekends and the public holidays of the person
 
 Someone who joins part-way through a year gets a proportional share for that year. What is left is the allowance less approved days and days still waiting for a decision. The Time off page shows your own balances and what a request would cost before you send it, and a profile shows that person's balances to them, their lead and HR. The API refuses a booking or an approval that would go over the balance with a `422` that says how many days are left.
 
+### Org chart
+
+People › Org chart shows the reporting lines as a tree: each manager with their direct reports, how many people are in their whole team, and who is away today. Teams collapse and expand, and searching by name, job title or department narrows the chart to the matches and the managers above them. A profile's **See in org chart** link opens the chart at that person. Everyone signed in can see it; it is built from each person's manager, so it changes as soon as someone's manager does.
+
 ### Compensation and equity
 
 Compensation is a section under People (People · Projects · Compensation) for anyone with `ViewCompensation`; everyone else with a People record gets a **Your pay** section there instead, and a pay card on their own profile.
@@ -85,6 +89,7 @@ Dates are relative to today, so the demo always looks current.
 - **As the Recruiter,** move a candidate through the board, then create Nora Fitzgerald's employee record from onboarding. She is enrolled in the mandatory courses automatically.
 - **As the Learning Coordinator,** create a course and assign it to the overdue people.
 - **As the Employee,** open People › Your pay to see Charlotte's salary and her RSUs waiting on their cliff. Book time off (it can only be for Charlotte) and watch the form count working days against what she has left; ask for more than that and it won't send. Withdraw the request, and log a module on her overdue security course.
+- **As anyone,** open People › Org chart and search for "release": the chart narrows to Henry Silva and the two managers above him.
 - **As the HR Administrator,** approve Olivia's raise for Liam from Home, filter Compensation to people below their band, grant Henry Silva options, record an exercise for Liam, or edit a pay band. Filter People by department, change someone's phone number, or remove a person.
 
 Changes are saved to `localStorage`, so they survive a reload. The refresh button in the top bar, beside the notifications bell, restores the original data. Data saved by an older version is upgraded in place, keeping your changes.
