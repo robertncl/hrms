@@ -50,6 +50,13 @@ export const routes: Routes = [
         },
       },
       {
+        path: 'documents',
+        title: 'Documents',
+        loadComponent: () => {
+          return import('./pages/documents/documents.component').then((m) => m.DocumentsComponent);
+        },
+      },
+      {
         path: 'audit',
         title: 'Audit log',
         canActivate: [permissionGuard('ViewAuditLog', '/employees')],

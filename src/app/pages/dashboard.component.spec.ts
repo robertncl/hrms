@@ -20,6 +20,8 @@ import { grantRole } from 'src/testing/roles';
 import { CompensationService } from '../services/compensation.service';
 import { PerformanceService } from '../services/performance.service';
 import { JourneyService } from '../services/journey.service';
+import { DocumentService } from '../services/document.service';
+import { DocumentRecord } from '../infrastructure/types/document';
 import { Journey, JourneyTask } from '../infrastructure/types/journey';
 import { Review, ReviewCycle } from '../infrastructure/types/performance';
 import { SalaryChange } from '../infrastructure/types/compensation';
@@ -77,6 +79,8 @@ describe('DashboardComponent', () => {
   /** Empty unless a test needs onboarding. */
   let journeys: Journey[] = [];
   let journeyTasks: JourneyTask[] = [];
+  /** Empty unless a test needs documents. */
+  let documents: DocumentRecord[] = [];
   let getSalaryChanges: jasmine.Spy;
 
   beforeEach(async () => {
@@ -92,6 +96,7 @@ describe('DashboardComponent', () => {
     cycles = [];
     journeys = [];
     journeyTasks = [];
+    documents = [];
     getSalaryChanges = jasmine.createSpy('getSalaryChanges').and.callFake(() => of(salaryChanges));
     mockCandidateService = { getCandidates: jasmine.createSpy('getCandidates').and.returnValue(of(candidates)) };
     mockTimeOffRequestService = {
@@ -114,6 +119,7 @@ describe('DashboardComponent', () => {
         { provide: CompensationService, useValue: { getSalaryChanges: (...args: unknown[]) => getSalaryChanges(...args) } },
         { provide: PerformanceService, useValue: { getReviews: () => of(reviews), getCycles: () => of(cycles) } },
         { provide: JourneyService, useValue: { getJourneys: () => of(journeys), getTasks: () => of(journeyTasks) } },
+        { provide: DocumentService, useValue: { getDocuments: () => of(documents) } },
       ],
     }).compileComponents();
 
@@ -414,6 +420,37 @@ describe('DashboardComponent', () => {
     it('should leave the tab out when nothing is due', () => {
       render('Employee', 3);
       expect(tabLabels().some((t) => t.startsWith('Tasks'))).toBeFalse();
+    });
+  });
+
+  describe('documents', () => {
+    beforeEach(() => {
+      const doc = (id: number, extra: Partial<DocumentRecord>): DocumentRecord =>
+        ({ id, title: `Doc ${id}`, fileName: 'x.pdf', category: 'Policy', mimeType: 'application/pdf', size: 1, uploadedAt: '', uploadedBy: '', ...extra });
+      documents = [
+        doc(1, { title: 'Code of conduct', requiresAcknowledgement: true, acknowledgements: [{ employeeId: 3, at: 'x' }] }),
+        doc(2, { title: 'Expenses policy' }),
+        doc(3, { employeeId: 1, category: 'Identity', title: 'Passport', expiresAt: daysFromToday(5) }),
+        doc(4, { employeeId: 3, category: 'Certificate', title: 'First aid', expiresAt: daysFromToday(90) }),
+      ];
+    });
+    const docRows = () => Array.from(fixture.nativeElement.querySelectorAll('.row-item') as NodeListOf<HTMLElement>)
+      .map((r) => r.textContent!.replace(/\s+/g, ' ').trim())
+      .filter((t) => /Policy to acknowledge|Passport|First aid/.test(t));
+
+    it('should ask people to acknowledge policies, and warn them of their own lapsing documents', () => {
+      render('Employee', 1);
+      expect(docRows().length).toBe(2);
+      // Lapsing soon is urgent, so it comes first.
+      expect(docRows()[0]).toContain('Identity · Passport Expires in 5 days');
+      expect(docRows()[1]).toContain('Policy to acknowledge · Code of conduct');
+    });
+
+    it('should not ask again once acknowledged, and leave others\' documents to HR', () => {
+      render('Employee', 3);
+      expect(docRows()).toEqual([]);
+      render('HR Administrator');
+      expect(docRows().map((r) => r.includes('Passport'))).toEqual([true]);
     });
   });
 });

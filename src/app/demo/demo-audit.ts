@@ -30,6 +30,7 @@ const NOUNS: Record<string, string> = {
   reviews: 'review',
   journeys: 'checklist',
   'journey-tasks': 'checklist task',
+  documents: 'document',
 };
 
 /** A field's value as short text. */
@@ -67,6 +68,7 @@ function label(collection: string, row: Row | undefined): string | undefined {
     case 'courses':
     case 'goals':
     case 'journey-tasks':
+    case 'documents':
       return row['title'] ? `“${row['title']}”` : undefined;
     case 'projects':
     case 'review-cycles':
@@ -117,6 +119,13 @@ export function describeChange(
       ? 'Saved a draft of'
       : to === 'Manager review' ? 'Submitted the self review in' : to === 'Shared' ? 'Shared' : 'Acknowledged';
     return { action: 'Updated', entity: collection, entityId: row.id, employeeId, summary: `${step} the ${noun}${forWhom}`, changes: to === from ? [] : [{ field: 'stage', from, to }] };
+  }
+
+  // Acknowledging a policy is the one change people make to a document.
+  if (collection === 'documents') {
+    const was = (before?.['acknowledgements'] as unknown[] | undefined)?.length ?? 0;
+    const now = (after?.['acknowledgements'] as unknown[] | undefined)?.length ?? 0;
+    if (now > was) return { action: 'Updated', entity: collection, entityId: row.id, summary: `Acknowledged ${what}`, changes: [] };
   }
 
   const changes = diffRows(before, after);

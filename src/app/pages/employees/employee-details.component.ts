@@ -24,6 +24,9 @@ import { PermissionsService } from 'src/app/services/permissions.service';
 import { formatLongDate, tenure } from 'src/app/shared/functions/tenure';
 import { CompensationService } from 'src/app/services/compensation.service';
 import { JourneyService } from 'src/app/services/journey.service';
+import { DocumentService } from 'src/app/services/document.service';
+import { DocumentRecord } from 'src/app/infrastructure/types/document';
+import { daysToExpiry } from 'src/app/shared/functions/documents';
 import { Journey } from 'src/app/infrastructure/types/journey';
 import { isOverdue as isTaskOverdue, journeyDateLabel, journeyProgress } from 'src/app/shared/functions/journeys';
 import { EQUITY_CURRENCY } from 'src/app/infrastructure/types/compensation';
@@ -220,6 +223,28 @@ import { PaySummary, STANDING_LABEL, paySummary } from '../compensation/compensa
                   }
                 </dd>
               </dl>
+            </section>
+          }
+
+          @if (documents(); as docs) {
+            <section class="card" aria-labelledby="documents-title">
+              <div class="card-header">
+                <h2 id="documents-title">Documents</h2>
+                <a class="small" routerLink="/documents" [queryParams]="canManageDocs() ? { employeeId: employee.id } : {}">All documents</a>
+              </div>
+              @if (docs.length) {
+                <ul class="plain-list" role="list">
+                  @for (doc of docs.slice(0, 4); track doc.id) {
+                    <li>
+                      <span>{{ doc.title }}</span>
+                      <span class="muted small">{{ doc.category }}{{ expiryNote(doc) }}</span>
+                    </li>
+                  }
+                </ul>
+              } @else {
+                <p class="muted small">No documents on file.</p>
+              }
+              <p class="small muted private-note">{{ isSelf() ? 'Only you and HR see these.' : 'Only ' + employee.firstName + ' and HR see these.' }}</p>
             </section>
           }
 
@@ -450,6 +475,10 @@ export class EmployeeDetailsComponent implements OnInit {
   readonly canAudit = this.permissions.can('ViewAuditLog');
   private payLoading?: Subscription;
   private readonly journeyService = inject(JourneyService);
+  private readonly documentService = inject(DocumentService);
+  readonly canManageDocs = this.permissions.can('ManageDocuments');
+  /** Their own documents, for them and HR; null hides the card. */
+  documents = signal<DocumentRecord[] | null>(null);
   private journeyLoading?: Subscription;
   /** Their onboarding or offboarding under way, for the people who can see it. */
   journey = signal<{ journey: Journey; label: string; progress: ReturnType<typeof journeyProgress>; overdue: number } | null>(null);
@@ -546,10 +575,28 @@ export class EmployeeDetailsComponent implements OnInit {
       this.loadBalances();
       this.loadPay();
       this.loadJourney();
+      this.loadDocuments();
     });
   }
 
   /** Pay is shown to the person, the leads above them, and HR. The API filters it the same way. */
+  private loadDocuments() {
+    if (!this.isSelf() && !this.canManageDocs()) {
+      this.documents.set(null);
+      return;
+    }
+    this.documentService.getDocuments(this.employee.id).subscribe({
+      next: (docs) => this.documents.set([...docs].sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt))),
+      error: () => this.documents.set(null),
+    });
+  }
+
+  expiryNote(doc: DocumentRecord): string {
+    const days = daysToExpiry(doc, toIsoDate(new Date()));
+    if (days === null) return '';
+    return days < 0 ? ' · expired' : days <= 30 ? ` · expires in ${days} ${days === 1 ? 'day' : 'days'}` : '';
+  }
+
   /** The API only returns journeys the viewer may see, so an empty answer just means no card. */
   private loadJourney() {
     const today = toIsoDate(new Date());

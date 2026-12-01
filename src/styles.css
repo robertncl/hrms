@@ -191,6 +191,10 @@ fieldset { min-inline-size: 0; }
   align-content: start;
 }
 
+/* A list without bullets: one item per row, each item's lines stacked. */
+.plain-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--acme-space-2); }
+.plain-list > li { display: grid; }
+
 .empty-state {
   padding: var(--acme-space-8) var(--acme-space-4);
   text-align: center;

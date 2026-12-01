@@ -17,6 +17,8 @@ import { SalaryChange } from 'src/app/infrastructure/types/compensation';
 import { Review, ReviewCycle } from 'src/app/infrastructure/types/performance';
 import { Journey, JourneyTask } from 'src/app/infrastructure/types/journey';
 import { canDoTask } from 'src/app/pages/journeys/journeys';
+import { DocumentRecord } from 'src/app/infrastructure/types/document';
+import { daysToExpiry, hasAcknowledged } from 'src/app/shared/functions/documents';
 import { formatChange, formatMoney, percentChange, previousSalary } from 'src/app/shared/functions/pay';
 
 export type QueueKind = 'all' | 'timeoff' | 'hiring' | 'training' | 'pay' | 'reviews' | 'tasks';
@@ -40,6 +42,8 @@ export type QueueViewer = {
   canReview?: boolean;
   /** Runs onboarding and offboarding: HR's checklist tasks are theirs. */
   runsJourneys?: boolean;
+  /** Files other people's documents: lapsing ones are theirs to chase. */
+  managesDocuments?: boolean;
 };
 
 /** Onboarding and offboarding under way, for the Tasks tab. */
@@ -326,6 +330,41 @@ function taskItems({ journeys, tasks }: QueueJourneys, employees: Employee[], vi
 }
 
 /**
+ * Documents that need the viewer: policies they haven't acknowledged, and
+ * identity documents or certificates lapsing within 30 days (their own, or
+ * anyone's for whoever files documents).
+ */
+function documentItems(documents: DocumentRecord[], employees: Employee[], viewer: QueueViewer, today: Date): QueueItem[] {
+  const names = new Map(employees.map((e) => [e.id, `${e.firstName} ${e.lastName}`]));
+  const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const items: QueueItem[] = [];
+  for (const doc of documents) {
+    const companyWide = doc.employeeId === undefined || doc.employeeId === null;
+    if (companyWide && doc.requiresAcknowledgement && viewer.employeeId !== undefined && !hasAcknowledged(doc, viewer.employeeId)) {
+      items.push({
+        id: `document-${doc.id}`, kind: 'tasks', name: 'ACME', what: `Policy to acknowledge · ${doc.title}`,
+        note: `Read “${doc.title}”, then acknowledge it.`, urgent: false, primary: 'Read', secondary: 'Open', link: ['/documents'],
+      });
+      continue;
+    }
+    const days = daysToExpiry(doc, todayIso);
+    const mine = doc.employeeId === viewer.employeeId || !!viewer.managesDocuments;
+    if (!companyWide && mine && days !== null && days <= 30) {
+      const own = doc.employeeId === viewer.employeeId;
+      items.push({
+        id: `document-${doc.id}`, kind: 'tasks', name: names.get(doc.employeeId!) ?? `Employee #${doc.employeeId}`,
+        what: `${doc.category} · ${doc.title}`,
+        note: `${days < 0 ? 'Expired' : 'Expires'} ${formatRange(doc.expiresAt!, doc.expiresAt!)}. ${own ? 'Upload the new one when you have it.' : 'Ask for a new copy.'}`,
+        tag: days < 0 ? 'Expired' : `Expires in ${days} ${days === 1 ? 'day' : 'days'}`,
+        tone: days < 0 ? 'danger' : 'warning', urgent: days < 7, primary: 'Open', secondary: 'Documents',
+        link: ['/documents'],
+      });
+    }
+  }
+  return items;
+}
+
+/**
  * The Home queue: pending time off first (it has a deadline), then hiring
  * steps that are blocking someone else. Urgent items float to the top of
  * their group.
@@ -342,6 +381,7 @@ export function buildDecisionQueue(
   salaryChanges: SalaryChange[] = [],
   performance: QueuePerformance = { reviews: [], cycles: [] },
   journeys: QueueJourneys = { journeys: [], tasks: [] },
+  documents: DocumentRecord[] = [],
   viewer: QueueViewer = EVERYTHING,
   today = new Date(),
 ): QueueItem[] {
@@ -363,6 +403,7 @@ export function buildDecisionQueue(
       : []),
     ...reviewItems(performance, employees, viewer, scope, today),
     ...taskItems(journeys, employees, viewer, today),
+    ...documentItems(documents, employees, viewer, today),
   ];
   return items.sort((a, b) => Number(b.urgent) - Number(a.urgent));
 }
