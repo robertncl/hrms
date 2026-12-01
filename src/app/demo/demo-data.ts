@@ -8,6 +8,7 @@ import { User } from '../infrastructure/types/user';
 import { nextWorkingDay } from '../shared/functions/leave';
 import { CompensationData, createCompensationData } from './demo-compensation';
 import { PerformanceData, createPerformanceData } from './demo-performance';
+import { JourneyData, createJourneyData } from './demo-journeys';
 
 export type DemoRole = 'HR Administrator' | 'Team Lead' | 'Recruiter' | 'Learning Coordinator' | 'Employee';
 
@@ -30,7 +31,7 @@ export type DemoDatabase = {
     courses: Course[];
     /** Stored without the derived status/progress fields. */
     enrollments: StoredEnrollment[];
-} & CompensationData & PerformanceData;
+} & CompensationData & PerformanceData & JourneyData;
 
 export type StoredEnrollment = Omit<Enrollment, 'status' | 'progress'>;
 
@@ -39,7 +40,7 @@ export const ROLE_PERMISSIONS: Record<DemoRole, Permissions[]> = {
     'HR Administrator': ALL_PERMISSION_NAMES,
     // No OrgWideAccess: a lead approves, edits and assigns only within their own reporting line.
     'Team Lead': ['ViewEmployees', 'EditEmployeeGeneralDetails', 'ApproveTimeOff', 'ManageHiring', 'AssignTraining', 'ViewCompensation', 'ReviewPerformance'],
-    Recruiter: ['ViewEmployees', 'CreateEmployee', 'ManageHiring'],
+    Recruiter: ['ViewEmployees', 'CreateEmployee', 'ManageHiring', 'ManageJourneys'],
     'Learning Coordinator': ['ViewEmployees', 'AssignTraining', 'ManageCourses', 'OrgWideAccess'],
     Employee: ['ViewEmployees'],
 };
@@ -79,7 +80,7 @@ export const DEMO_ACCOUNTS: BuiltInDemoAccount[] = [
         email: 'recruiter@acme.com',
         role: 'Recruiter',
         password: DEMO_PASSWORD,
-        summary: 'Runs the hiring board and adds new hires to People.',
+        summary: 'Runs the hiring board, adds new hires to People and runs onboarding and offboarding.',
     },
     {
         name: 'Jordan Ellis',
@@ -170,7 +171,7 @@ export function createDemoDatabase(today = new Date()): DemoDatabase {
         details: EmployeeDetails,
     ) => employee(id, firstName, lastName, position, level, details, today);
 
-    const db: Omit<DemoDatabase, keyof CompensationData | keyof PerformanceData> = {
+    const db: Omit<DemoDatabase, keyof CompensationData | keyof PerformanceData | keyof JourneyData> = {
         users: [],
         // Two reporting lines: Olivia Bennett heads Engineering, with Evelyn Kim's
         // Delivery team under her; Sophia Lindqvist heads Design and Quality.
@@ -283,7 +284,12 @@ export function createDemoDatabase(today = new Date()): DemoDatabase {
         courses: DEMO_COURSES.map(course => ({ ...course, modules: [...course.modules] })),
         enrollments: createDemoEnrollments(today),
     };
-    return { ...db, ...createCompensationData(db.employees, today), ...createPerformanceData(db.employees, today) };
+    return {
+        ...db,
+        ...createCompensationData(db.employees, today),
+        ...createPerformanceData(db.employees, today),
+        ...createJourneyData(db.employees, today),
+    };
 }
 
 export const DEMO_COURSES: Course[] = [

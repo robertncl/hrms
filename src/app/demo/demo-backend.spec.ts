@@ -14,6 +14,7 @@ import { PayBand, SalaryChange, SharePrice, StockGrant } from '../infrastructure
 import { currencyFor, currentSalary } from '../shared/functions/pay';
 import { sharePriceOn, vestedShares } from '../shared/functions/equity';
 import { Goal, Review, ReviewCycle } from '../infrastructure/types/performance';
+import { Journey, JourneyTask } from '../infrastructure/types/journey';
 
 describe('DemoBackend', () => {
   let http: HttpClient;
@@ -1182,6 +1183,151 @@ describe('DemoBackend', () => {
       expect(db.reviews.some((r) => r.employeeId === 2)).toBeFalse();
       expect(db.goals.some((g) => g.employeeId === 2)).toBeFalse();
       expect(db.goals.some((g) => g.employeeId === 15)).toBeTrue();
+    });
+  });
+
+  describe('onboarding and offboarding', () => {
+    const message = async (promise: Promise<unknown>) => {
+      try {
+        await promise;
+        return 'allowed';
+      } catch (error) {
+        const { status, error: body } = error as HttpErrorResponse;
+        return `${status} ${body?.message ?? ''}`.trim();
+      }
+    };
+    const journeys = (query = '') => request(http.get<Journey[]>(`/journeys${query}`));
+    const tasks = (query = '') => request(http.get<JourneyTask[]>(`/journey-tasks${query}`));
+    const ids = (rows: { employeeId: number }[]) => [...new Set(rows.map((r) => r.employeeId))].sort((a, b) => a - b);
+    const journeyOf = (employeeId: number) => seed.journeys.find((j) => j.employeeId === employeeId)!;
+    const taskOf = (employeeId: number, owner: JourneyTask['owner'], open = true) =>
+      seed['journey-tasks'].find((t) => t.employeeId === employeeId && t.owner === owner && (!open || !t.doneAt))!;
+    const tick = (id: number, done = true) => request(http.patch<JourneyTask>(`/journey-tasks/${id}`, { done }));
+
+    describe('seed data', () => {
+      it("should have Charlotte onboarding with her training overdue, Harper done and Elijah leaving", () => {
+        expect(seed.journeys.map((j) => `${j.employeeId} ${j.kind} ${j.status}`))
+          .toEqual(['15 Onboarding Active', '13 Onboarding Completed', '12 Offboarding Active']);
+        const overdue = seed['journey-tasks'].filter((t) => t.employeeId === 15 && !t.doneAt && t.dueDate < daysFromToday(0));
+        expect(overdue.map((t) => t.title)).toEqual(['Finish mandatory training']);
+      });
+    });
+
+    describe('who sees and does what', () => {
+      it('should show a person their own, a lead the people below them, and HR everyone', async () => {
+        expect(ids(await journeys())).toEqual([12, 13, 15]);
+        await signIn('lead@acme.com');
+        expect(ids(await journeys())).toEqual([12, 15]);
+        expect(ids(await tasks())).toEqual([12, 15]);
+        await signIn('employee@acme.com');
+        expect(ids(await journeys())).toEqual([15]);
+        expect(await message(request(http.get(`/journeys/${journeyOf(12).id}`)))).toContain('404');
+        await signIn('learning@acme.com');
+        expect(await journeys()).toEqual([]);
+      });
+
+      it('should let each owner tick only their own tasks', async () => {
+        await signIn('employee@acme.com');
+        const done = await tick(taskOf(15, 'Employee').id);
+        expect(done).toEqual(jasmine.objectContaining({ doneAt: daysFromToday(0), doneBy: 'Charlotte Dubois' }));
+        expect(await message(tick(taskOf(15, 'Manager').id))).toBe("403 This task is for Charlotte's manager.");
+        expect(await message(tick(taskOf(15, 'HR', false).id, false))).toBe('403 This task is for HR.');
+
+        await signIn('lead@acme.com');
+        expect(await message(tick(taskOf(12, 'Manager').id))).toBe('allowed');
+        expect(await message(tick(taskOf(12, 'Employee').id))).toBe('403 This task is for Elijah.');
+        expect(await message(tick(taskOf(12, 'HR').id))).toBe('403 This task is for HR.');
+
+        await signIn('recruiter@acme.com');
+        expect(await message(tick(taskOf(12, 'HR').id))).toBe('allowed');
+      });
+
+      it('should let only whoever runs journeys change a task or add one', async () => {
+        await signIn('lead@acme.com');
+        expect(await message(request(http.patch(`/journey-tasks/${taskOf(12, 'Manager').id}`, { title: 'Skip it' }))))
+          .toBe("403 Your role can't run onboarding and offboarding.");
+        expect(await message(request(http.post('/journey-tasks', { journeyId: journeyOf(12).id, title: 'x', owner: 'HR', dueDate: daysFromToday(1) }))))
+          .toBe("403 Your role can't run onboarding and offboarding.");
+        await signIn('recruiter@acme.com');
+        const added = await request(http.post<JourneyTask>('/journey-tasks', {
+          journeyId: journeyOf(12).id, employeeId: 99, title: 'Book a leaving lunch', owner: 'Manager', dueDate: daysFromToday(10), doneAt: 'x',
+        }));
+        // The person comes from the journey, and a new task starts open.
+        expect(added.employeeId).toBe(12);
+        expect(added.doneAt).toBeUndefined();
+      });
+    });
+
+    describe('journeys', () => {
+      it('should finish a journey with its last task, and reopen it if one is unticked', async () => {
+        const open = seed['journey-tasks'].filter((t) => t.employeeId === 15 && !t.doneAt);
+        for (const t of open) await tick(t.id);
+        expect((await request(http.get<Journey>(`/journeys/${journeyOf(15).id}`))).status).toBe('Completed');
+        await tick(open[0].id, false);
+        expect((await request(http.get<Journey>(`/journeys/${journeyOf(15).id}`))).status).toBe('Active');
+      });
+
+      it('should start a journey with its checklist, one of each kind at a time', async () => {
+        const started = await request(http.post<Journey>('/journeys', { employeeId: 10, kind: 'Offboarding', date: daysFromToday(30), status: 'Completed' }));
+        expect(started).toEqual(jasmine.objectContaining({ status: 'Active', startedBy: 'Alex Morgan' }));
+        expect((await tasks(`?journeyId=${started.id}`)).length).toBe(8);
+        expect(await message(request(http.post('/journeys', { employeeId: 10, kind: 'Offboarding', date: daysFromToday(40) }))))
+          .toBe('409 Mason already has offboarding under way.');
+        expect(await message(request(http.post('/journeys', { employeeId: 10, kind: 'Leaving', date: daysFromToday(40) }))))
+          .toBe('422 Choose onboarding or offboarding.');
+        expect(await message(request(http.post('/journeys', { employeeId: 999, kind: 'Onboarding', date: daysFromToday(4) })))).toBe('400 Unknown employee');
+
+        // Cancelling stops its tasks; removing it removes them.
+        await request(http.patch(`/journeys/${started.id}`, { status: 'Cancelled' }));
+        const [first] = await tasks(`?journeyId=${started.id}`);
+        expect(await message(tick(first.id))).toBe('409 This journey was cancelled.');
+        await request(http.delete(`/journeys/${started.id}`));
+        expect(await tasks(`?journeyId=${started.id}`)).toEqual([]);
+      });
+
+      it("should not let a journey's person or kind change", async () => {
+        expect(await message(request(http.patch(`/journeys/${journeyOf(12).id}`, { employeeId: 2 }))))
+          .toBe("400 A journey's person and kind can't change. Cancel it and start another.");
+      });
+
+      it('should start onboarding for someone added with a start date', async () => {
+        await signIn('recruiter@acme.com');
+        const hire = await request(http.post<Employee>('/employees', {
+          firstName: 'Nora', lastName: 'Fitzgerald', email: 'n@f.acme', position: 'Designer', level: 'Junior', startDate: daysFromToday(14),
+        }));
+        const [journey] = await journeys(`?employeeId=${hire.id}`);
+        expect(journey).toEqual(jasmine.objectContaining({ kind: 'Onboarding', date: daysFromToday(14), startedBy: 'Priya Shah' }));
+        expect((await tasks(`?journeyId=${journey.id}`)).length).toBe(12);
+
+        const old = await request(http.post<Employee>('/employees', {
+          firstName: 'Old', lastName: 'Hand', email: 'o@h.acme', position: 'QA', level: 'Senior', startDate: daysFromToday(-400),
+        }));
+        expect(await journeys(`?employeeId=${old.id}`)).toEqual([]);
+      });
+
+      it('should let only whoever runs journeys start or cancel one', async () => {
+        await signIn('lead@acme.com');
+        expect(await message(request(http.post('/journeys', { employeeId: 2, kind: 'Offboarding', date: daysFromToday(30) }))))
+          .toBe("403 Your role can't run onboarding and offboarding.");
+      });
+    });
+
+    it("should remove someone's journeys with them", async () => {
+      await request(http.delete('/employees/12'));
+      expect(await journeys('?employeeId=12')).toEqual([]);
+      expect(await tasks('?employeeId=12')).toEqual([]);
+    });
+
+    it('should add journeys to demo data saved before they existed', () => {
+      const old = createDemoDatabase() as unknown as Record<string, unknown> & { employees: Employee[] };
+      for (const key of ['journeys', 'journey-tasks']) delete old[key];
+      old.employees = old.employees.filter((e) => e.id !== 12);
+      localStorage.setItem('acme-people-db', JSON.stringify(old));
+
+      const migrated = TestBed.runInInjectionContext(() => new DemoBackend());
+      const db = (migrated as unknown as { db: typeof seed }).db;
+      expect(db.journeys.map((j) => j.employeeId)).toEqual([15, 13]);
+      expect(db['journey-tasks'].some((t) => t.employeeId === 12)).toBeFalse();
     });
   });
 });

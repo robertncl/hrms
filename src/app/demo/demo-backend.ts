@@ -12,7 +12,7 @@ import { CONFIDENTIAL_EMPLOYEE_FIELDS, Employee, PRIVATE_EMPLOYEE_FIELDS } from 
 import { Enrollment } from '../infrastructure/types/course';
 import { Permissions } from '../infrastructure/types/permissions';
 import { TimeOffRequest } from '../infrastructure/types/time-off-request.type';
-import { inScope, scopeOf } from '../shared/functions/org';
+import { inScope, reportingLine, scopeOf } from '../shared/functions/org';
 import { leaveBalances, leaveProblem, workingDays } from '../shared/functions/leave';
 import { PAY_CHANGE_STATUSES, PAY_CURRENCIES, PayBand, SalaryChange } from '../infrastructure/types/compensation';
 import { bandProblem, salaryChangeProblem } from '../shared/functions/pay';
@@ -20,6 +20,8 @@ import { grantProblem, sharePriceProblem } from '../shared/functions/equity';
 import { Review, ReviewCycle, ReviewPart } from '../infrastructure/types/performance';
 import { cycleProblem, goalProblem, managerCanWrite, reviewPartProblem, reviewStage, settleGoal } from '../shared/functions/performance';
 import { StoredReview } from './demo-performance';
+import { Journey, JourneyTask } from '../infrastructure/types/journey';
+import { journeyProblem, offsetDate, taskProblem, tasksFor } from '../shared/functions/journeys';
 import {
     DEMO_ACCOUNTS,
     DEMO_DOMAIN,
@@ -42,6 +44,7 @@ const COLLECTIONS: Collection[] = [
     'employees', 'projects', 'candidates', 'time-off-requests', 'courses', 'enrollments',
     'pay-bands', 'salary-changes', 'stock-grants', 'share-prices',
     'goals', 'review-cycles', 'reviews',
+    'journeys', 'journey-tasks',
 ];
 
 /** Collections of one person's pay: each row is seen only by them and whoever may see their pay. */
@@ -49,6 +52,9 @@ const PAY_RECORDS: Collection[] = ['salary-changes', 'stock-grants'];
 
 /** Collections of one person's performance: seen by them, whoever reviews them, and HR. */
 const PERFORMANCE_RECORDS: Collection[] = ['goals', 'reviews'];
+
+/** Onboarding and offboarding: seen by the person, everyone above them, and whoever runs journeys. */
+const JOURNEY_RECORDS: Collection[] = ['journeys', 'journey-tasks'];
 
 /** New hires get every mandatory course, due this many days after they start. */
 const MANDATORY_COURSE_DUE_DAYS = 30;
@@ -72,6 +78,7 @@ const ACTIONS: Record<Permissions, string> = {
     ManageCompensation: 'change pay or equity',
     ReviewPerformance: "review other people's performance",
     ManagePerformance: 'run review cycles',
+    ManageJourneys: 'run onboarding and offboarding',
 };
 const forbidden = (permission: Permissions): Result => fail(403, `Your role can't ${ACTIONS[permission]}.`);
 const outsideTeam = (): Result => fail(403, 'You can only do this for people who report to you.');
@@ -293,7 +300,26 @@ export class DemoBackend {
                 if (method === 'PUT') return fail(405, 'Change a review one step at a time, with PATCH.');
                 // PATCH: who may do what depends on the step (see updateReview).
                 return null;
+            case 'journeys':
+                return method === 'GET' ? null : need('ManageJourneys');
+            case 'journey-tasks':
+                if (method === 'GET') return null;
+                if (method === 'PUT') return fail(405, 'Change a task with PATCH.');
+                // PATCH: ticking a task falls to its owner (see updateTask).
+                return method === 'PATCH' ? null : need('ManageJourneys');
         }
+    }
+
+    /** Whether `employeeId` is somewhere below `account` in the reporting line. */
+    private manages(account: DemoAccount, employeeId: unknown): boolean {
+        return account.employeeId !== undefined && typeof employeeId === 'number'
+            && reportingLine(this.db.employees, account.employeeId).has(employeeId);
+    }
+
+    private seesJourney(account: DemoAccount, employeeId: unknown): boolean {
+        return permissionsFor(account.role).ManageJourneys
+            || (account.employeeId !== undefined && employeeId === account.employeeId)
+            || this.manages(account, employeeId);
     }
 
     /** Whether `account` may see `employeeId`'s goals and reviews: their own, or anyone in scope who reviews. */
@@ -307,6 +333,7 @@ export class DemoBackend {
     private seesRow(account: DemoAccount, collection: Collection, row: Row): boolean {
         if (PAY_RECORDS.includes(collection)) return this.seesPay(account, row['employeeId']);
         if (PERFORMANCE_RECORDS.includes(collection)) return this.seesPerformance(account, row['employeeId']);
+        if (JOURNEY_RECORDS.includes(collection)) return this.seesJourney(account, row['employeeId']);
         return true;
     }
 
@@ -402,6 +429,11 @@ export class DemoBackend {
                         ...(collection === 'salary-changes' ? this.newSalaryChangeStamp(account) : {}),
                         ...(collection === 'goals' ? { updatedBy: account.name, updatedAt: daysFromToday(0) } : {}),
                         ...(collection === 'review-cycles' ? { status: 'Open', startedAt: daysFromToday(0) } : {}),
+                        ...(collection === 'journeys' ? { status: 'Active', startedBy: account.name, startedAt: daysFromToday(0) } : {}),
+                        // A task belongs to its journey's person, whatever the body says.
+                        ...(collection === 'journey-tasks'
+                            ? { employeeId: this.db.journeys.find(j => j.id === body['journeyId'])?.employeeId, doneAt: undefined, doneBy: undefined }
+                            : {}),
                         id: nextId(rows),
                     } as Row;
                     for (const key of Object.keys(created)) {
@@ -409,13 +441,17 @@ export class DemoBackend {
                     }
                     if (collection === 'goals') Object.assign(created, settleGoal(created as unknown as { progress: number; status: 'Done' }));
                     const rejection = this.validateCreate(collection, body) ?? this.validatePay(collection, created)
-                        ?? this.validatePerformance(collection, created);
+                        ?? this.validatePerformance(collection, created) ?? this.validateJourney(collection, created);
                     if (rejection) {
                         return rejection;
                     }
                     rows.push(this.normalize(collection, created));
                     if (collection === 'employees') {
                         this.enrollInMandatoryCourses(created.id);
+                        this.startOnboarding(created as unknown as Employee, account);
+                    }
+                    if (collection === 'journeys') {
+                        this.addTasks(created as unknown as Journey);
                     }
                     if (collection === 'review-cycles') {
                         this.startCycle(created as unknown as ReviewCycle);
@@ -440,6 +476,9 @@ export class DemoBackend {
                 if (collection === 'reviews') {
                     return this.updateReview(account, rows[index] as unknown as StoredReview & Row, body);
                 }
+                if (collection === 'journey-tasks') {
+                    return this.updateTask(account, rows[index] as unknown as JourneyTask & Row, body);
+                }
                 const next = (req.method === 'PATCH'
                     ? { ...rows[index], ...body, id: rows[index].id }
                     : { ...body, id: rows[index].id }) as Row;
@@ -457,7 +496,8 @@ export class DemoBackend {
                 }
                 const refused = (checkBalance ? this.leaveRefusal(next as unknown as TimeOffRequest, true) : null)
                     ?? this.validatePay(collection, next, before)
-                    ?? this.validatePerformance(collection, next, before);
+                    ?? this.validatePerformance(collection, next, before)
+                    ?? this.validateJourney(collection, next, before);
                 if (refused) {
                     return refused;
                 }
@@ -474,6 +514,9 @@ export class DemoBackend {
                 }
                 if (collection === 'review-cycles') {
                     this.db.reviews = this.db.reviews.filter(r => r.cycleId !== id);
+                }
+                if (collection === 'journeys') {
+                    this.db['journey-tasks'] = this.db['journey-tasks'].filter(t => t.journeyId !== id);
                 }
                 return ok({});
             default:
@@ -538,6 +581,91 @@ export class DemoBackend {
             if (row['status'] === 'Open' && otherOpen) return fail(409, 'Close the open cycle before starting another.');
         }
         return null;
+    }
+
+    /** Checks a journey or task as it would be saved. `before` is set for updates. */
+    private validateJourney(collection: Collection, row: Row, before?: Row): Result | null {
+        if (collection === 'journeys') {
+            const journey = row as unknown as Journey;
+            if (!this.db.employees.some(e => e.id === journey.employeeId)) return fail(400, 'Unknown employee');
+            if (before && (journey.employeeId !== before['employeeId'] || journey.kind !== before['kind'])) {
+                return fail(400, "A journey's person and kind can't change. Cancel it and start another.");
+            }
+            const problem = journeyProblem(journey);
+            if (problem) return fail(422, problem);
+            if (!['Active', 'Completed', 'Cancelled'].includes(journey.status)) return fail(400, 'Unknown status');
+            const clash = journey.status === 'Active' && this.db.journeys.some(j =>
+                j.id !== journey.id && j.employeeId === journey.employeeId && j.kind === journey.kind && j.status === 'Active');
+            if (clash) return fail(409, `${this.firstName(journey.employeeId)} already has ${journey.kind.toLowerCase()} under way.`);
+        }
+        if (collection === 'journey-tasks') {
+            const journey = this.db.journeys.find(j => j.id === row['journeyId']);
+            if (!journey) return fail(400, 'Unknown journey');
+            if (journey.status === 'Cancelled') return fail(409, 'This journey was cancelled.');
+            const problem = taskProblem(row);
+            return problem ? fail(422, problem) : null;
+        }
+        return null;
+    }
+
+    private firstName(employeeId: number): string {
+        return this.db.employees.find(e => e.id === employeeId)?.firstName ?? 'They';
+    }
+
+    private addTasks(journey: Journey) {
+        for (const task of tasksFor(journey)) {
+            this.db['journey-tasks'].push({ id: nextId(this.db['journey-tasks']), ...task });
+        }
+    }
+
+    /** Someone added to People with a start date gets onboarding, unless they started over a month ago. */
+    private startOnboarding(person: Employee, account: DemoAccount) {
+        if (!person.startDate || person.startDate < offsetDate(daysFromToday(0), -30)) return;
+        const journey: Journey = {
+            id: nextId(this.db.journeys), employeeId: person.id, kind: 'Onboarding', date: person.startDate,
+            status: 'Active', startedBy: account.name, startedAt: daysFromToday(0),
+        };
+        this.db.journeys.push(journey);
+        this.addTasks(journey);
+    }
+
+    /**
+     * Ticks or unticks a task, which falls to its owner: HR's to whoever runs
+     * journeys, a manager's to anyone above the person, the person's to them.
+     * Changing anything else about a task is for whoever runs journeys.
+     */
+    private updateTask(account: DemoAccount, task: JourneyTask & Row, body: Record<string, unknown>): Result {
+        const journey = this.db.journeys.find(j => j.id === task.journeyId);
+        if (!journey || journey.status === 'Cancelled') return fail(409, 'This journey was cancelled.');
+        const runsJourneys = permissionsFor(account.role).ManageJourneys;
+        const keys = Object.keys(body);
+        if (keys.length === 1 && keys[0] === 'done' && typeof body['done'] === 'boolean') {
+            const first = this.firstName(task.employeeId);
+            const mayDo = runsJourneys
+                || (task.owner === 'Employee' && account.employeeId === task.employeeId)
+                || (task.owner === 'Manager' && this.manages(account, task.employeeId));
+            if (!mayDo) {
+                return fail(403, task.owner === 'HR' ? 'This task is for HR.'
+                    : task.owner === 'Manager' ? `This task is for ${first}'s manager.` : `This task is for ${first}.`);
+            }
+            if (body['done']) {
+                task.doneAt = daysFromToday(0);
+                task.doneBy = account.name;
+            } else {
+                delete task.doneAt;
+                delete task.doneBy;
+            }
+            // The journey finishes with its last task, and reopens if one is unticked.
+            const all = this.db['journey-tasks'].filter(t => t.journeyId === journey.id);
+            journey.status = all.every(t => t.doneAt) ? 'Completed' : 'Active';
+            return ok(structuredClone(task));
+        }
+        if (!runsJourneys) return forbidden('ManageJourneys');
+        const next = { ...task, ...body, id: task.id, journeyId: task.journeyId, employeeId: task.employeeId } as Row;
+        const problem = taskProblem(next);
+        if (problem) return fail(422, problem);
+        Object.assign(task, next);
+        return ok(structuredClone(task));
     }
 
     /** A new cycle gives everyone who had started by its end a review, with their manager as reviewer. */
@@ -727,6 +855,8 @@ export class DemoBackend {
         this.db['stock-grants'] = this.db['stock-grants'].filter(g => g.employeeId !== employeeId);
         this.db.goals = this.db.goals.filter(g => g.employeeId !== employeeId);
         this.db.reviews = this.db.reviews.filter(r => r.employeeId !== employeeId);
+        this.db.journeys = this.db.journeys.filter(j => j.employeeId !== employeeId);
+        this.db['journey-tasks'] = this.db['journey-tasks'].filter(t => t.employeeId !== employeeId);
         for (const project of this.db.projects) {
             project.employees = project.employees.filter(id => id !== employeeId);
         }
@@ -785,6 +915,12 @@ function migrate(stored: Partial<DemoDatabase>): DemoDatabase {
         db['share-prices'] = seed['share-prices'];
         db['salary-changes'] = seed['salary-changes'].filter(c => employeeIds.has(c.employeeId));
         db['stock-grants'] = seed['stock-grants'].filter(g => employeeIds.has(g.employeeId));
+    }
+    // Onboarding and offboarding arrived after that.
+    if (!Array.isArray(stored.journeys) || !Array.isArray(stored['journey-tasks'])) {
+        const employeeIds = new Set(db.employees.map(e => e.id));
+        db.journeys = seed.journeys.filter(j => employeeIds.has(j.employeeId));
+        db['journey-tasks'] = seed['journey-tasks'].filter(t => employeeIds.has(t.employeeId));
     }
     // Performance arrived later still.
     if (!Array.isArray(stored.goals) || !Array.isArray(stored['review-cycles']) || !Array.isArray(stored.reviews)) {
@@ -856,6 +992,8 @@ function defaultsFor(collection: Collection): Record<string, unknown> {
         case 'share-prices':
         case 'review-cycles':
         case 'reviews':
+        case 'journeys':
+        case 'journey-tasks':
             return {};
     }
 }

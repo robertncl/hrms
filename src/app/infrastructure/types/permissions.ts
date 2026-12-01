@@ -28,7 +28,12 @@ export type Permissions =
    */
   | 'ReviewPerformance'
   /** Start and close review cycles, and see every review and goal. */
-  | 'ManagePerformance';
+  | 'ManagePerformance'
+  /**
+   * Start and run onboarding and offboarding for anyone, and tick HR's tasks.
+   * Managers and the person tick their own tasks without it.
+   */
+  | 'ManageJourneys';
 
 export const ALL_PERMISSION_NAMES: Permissions[] = [
   'ViewEmployees',
@@ -45,4 +50,5 @@ export const ALL_PERMISSION_NAMES: Permissions[] = [
   'ManageCompensation',
   'ReviewPerformance',
   'ManagePerformance',
+  'ManageJourneys',
 ];
