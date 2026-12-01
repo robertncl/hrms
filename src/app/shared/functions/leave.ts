@@ -1,5 +1,6 @@
 import { Employee } from 'src/app/infrastructure/types/employee';
 import { TimeOffRequest } from 'src/app/infrastructure/types/time-off-request.type';
+import { isIsoDate, toIsoDate } from './dates';
 
 export type LeaveType = TimeOffRequest['type'];
 
@@ -49,8 +50,7 @@ function calendarFor(location: string | undefined): Set<string> {
   return HOLIDAY_SETS[(location as Calendar) in HOLIDAY_SETS ? (location as Calendar) : 'London'];
 }
 
-const iso = (date: Date) =>
-  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+const iso = toIsoDate;
 const parse = (date: string) => new Date(`${date}T00:00:00`);
 
 export function isWorkingDay(date: string, location?: string): boolean {
@@ -65,17 +65,63 @@ export function nextWorkingDay(date: string, location?: string): string {
   return iso(day);
 }
 
+/** Days since 1 Jan 1970 for a yyyy-mm-dd date, in UTC so clock changes don't shift it. Works for any year. */
+function dayNumber(date: string): number {
+  const [y, m, d] = date.split('-').map(Number);
+  const utc = new Date(0);
+  utc.setUTCFullYear(y, m - 1, d);
+  return Math.round(utc.getTime() / 86_400_000);
+}
+
 /**
  * Days of leave a date range costs: weekdays that aren't public holidays where
  * the person works. With `year`, only the days falling in that year count.
+ *
+ * Worked out from whole weeks and the holiday list rather than by walking
+ * each day, so the cost doesn't grow with the length of the range: a bad
+ * date can't make every balance on the page slow. Dates that aren't real
+ * cost nothing.
  */
 export function workingDays(startDate: string, endDate: string, location?: string, year?: number): number {
-  let count = 0;
-  const end = parse(endDate);
-  for (const day = parse(startDate); day <= end; day.setDate(day.getDate() + 1)) {
-    if ((year === undefined || day.getFullYear() === year) && isWorkingDay(iso(day), location)) count++;
+  if (!isIsoDate(startDate) || !isIsoDate(endDate)) return 0;
+  let start = startDate;
+  let end = endDate;
+  if (year !== undefined) {
+    const y = String(year).padStart(4, '0');
+    if (start < `${y}-01-01`) start = `${y}-01-01`;
+    if (end > `${y}-12-31`) end = `${y}-12-31`;
   }
-  return count;
+  if (end < start) return 0;
+  const first = dayNumber(start);
+  const total = dayNumber(end) - first + 1;
+  // Any 7 days in a row hold 5 weekdays; only the leftover days need looking at.
+  const firstWeekday = (((first + 4) % 7) + 7) % 7; // 1 Jan 1970 was a Thursday.
+  let weekdays = Math.floor(total / 7) * 5;
+  for (let i = 0; i < total % 7; i++) {
+    const weekday = (firstWeekday + i) % 7;
+    if (weekday !== 0 && weekday !== 6) weekdays++;
+  }
+  let holidays = 0;
+  for (const holiday of calendarFor(location)) {
+    // A holiday on a weekend costs nothing anyway, so only weekday ones come off.
+    const weekday = parse(holiday).getDay();
+    if (holiday >= start && holiday <= end && weekday !== 0 && weekday !== 6) holidays++;
+  }
+  return weekdays - holidays;
+}
+
+/** The longest single request: a year. Longer leave is booked in parts. */
+export const MAX_LEAVE_SPAN_DAYS = 366;
+
+/**
+ * Why a date range can't be a request at all, or null when it can: real
+ * yyyy-mm-dd dates, in order, at most a year apart.
+ */
+export function dateRangeProblem(startDate: unknown, endDate: unknown): string | null {
+  if (!isIsoDate(startDate) || !isIsoDate(endDate)) return 'Pick a first and a last day.';
+  if (endDate < startDate) return "The last day can't be before the first day.";
+  if (dayNumber(endDate) - dayNumber(startDate) + 1 > MAX_LEAVE_SPAN_DAYS) return 'Book at most a year at a time.';
+  return null;
 }
 
 /** A year's allowance, reduced in proportion for someone who joins part-way through it. */
@@ -133,7 +179,8 @@ export function leaveProblem(
   requests: TimeOffRequest[],
   request: Pick<TimeOffRequest, 'type' | 'startDate' | 'endDate'> & { id?: number },
 ): string | null {
-  if (request.endDate < request.startDate) return "The last day can't be before the first day.";
+  const range = dateRangeProblem(request.startDate, request.endDate);
+  if (range) return range;
   if (workingDays(request.startDate, request.endDate, employee.location) === 0) {
     return 'Those dates are all weekends or public holidays, so no leave is needed.';
   }
