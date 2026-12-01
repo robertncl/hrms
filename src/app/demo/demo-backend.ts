@@ -11,9 +11,9 @@ import { Observable, mergeMap, of, throwError, timer } from 'rxjs';
 import { CONFIDENTIAL_EMPLOYEE_FIELDS, Employee, PRIVATE_EMPLOYEE_FIELDS } from '../infrastructure/types/employee';
 import { Enrollment } from '../infrastructure/types/course';
 import { Permissions } from '../infrastructure/types/permissions';
-import { TimeOffRequest } from '../infrastructure/types/time-off-request.type';
+import { TIME_OFF_STATUSES, TIME_OFF_TYPES, TimeOffRequest } from '../infrastructure/types/time-off-request.type';
 import { inScope, reportingLine, scopeOf } from '../shared/functions/org';
-import { leaveBalances, leaveProblem, workingDays } from '../shared/functions/leave';
+import { dateRangeProblem, leaveBalances, leaveProblem, workingDays } from '../shared/functions/leave';
 import { PAY_CHANGE_STATUSES, PAY_CURRENCIES, PayBand, SalaryChange } from '../infrastructure/types/compensation';
 import { bandProblem, salaryChangeProblem } from '../shared/functions/pay';
 import { grantProblem, sharePriceProblem } from '../shared/functions/equity';
@@ -626,12 +626,30 @@ export class DemoBackend {
         if (!person) {
             return fail(400, 'Unknown employee');
         }
-        if (approving && request.startDate <= request.endDate
-            && workingDays(request.startDate, request.endDate, person.location) === 0) {
+        const shape = this.timeOffShapeRefusal(request);
+        if (shape) {
+            return shape;
+        }
+        if (approving && workingDays(request.startDate, request.endDate, person.location) === 0) {
             return null;
         }
         const problem = leaveProblem(person, this.db['time-off-requests'], request);
         return problem ? fail(422, problem) : null;
+    }
+
+    /**
+     * Whether a request makes sense at all, whatever its balance: a known
+     * type and status, and real dates no more than a year apart.
+     */
+    private timeOffShapeRefusal(request: Partial<Record<keyof TimeOffRequest, unknown>>): Result | null {
+        if (!TIME_OFF_TYPES.includes(request.type as TimeOffRequest['type'])) {
+            return fail(400, 'Unknown type of leave');
+        }
+        if (request.status !== undefined && !TIME_OFF_STATUSES.includes(request.status as TimeOffRequest['status'])) {
+            return fail(400, 'Unknown status');
+        }
+        const range = dateRangeProblem(request.startDate, request.endDate);
+        return range ? fail(422, range) : null;
     }
 
     private rest(collection: Collection, idSegment: string | undefined, req: HttpRequest<unknown>, query: URLSearchParams): Result {
@@ -742,7 +760,12 @@ export class DemoBackend {
                 if (collection === 'goals') {
                     Object.assign(next, settleGoal(next as unknown as { progress: number; status: 'Done' }), { updatedBy: account.name, updatedAt: daysFromToday(0) });
                 }
-                const refused = (checkBalance ? this.leaveRefusal(next as unknown as TimeOffRequest, true) : null)
+                // Any change to a request's dates, type, person or status has to make sense,
+                // even while it's pending and its balance isn't checked yet.
+                const reshaped = collection === 'time-off-requests'
+                    && [...LEAVE_COST_FIELDS, 'status' as const].some(field => next[field] !== before[field]);
+                const refused = (reshaped ? this.timeOffShapeRefusal(next) : null)
+                    ?? (checkBalance ? this.leaveRefusal(next as unknown as TimeOffRequest, true) : null)
                     ?? this.validatePay(collection, next, before)
                     ?? this.validatePerformance(collection, next, before)
                     ?? this.validateJourney(collection, next, before)

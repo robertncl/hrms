@@ -1,5 +1,6 @@
 import { TimeOffRequest } from 'src/app/infrastructure/types/time-off-request.type';
-import { entitlement, isWorkingDay, leaveBalances, leaveProblem, workingDays } from './leave';
+import { dateRangeProblem, entitlement, isWorkingDay, leaveBalances, leaveProblem, workingDays } from './leave';
+import { toIsoDate } from './dates';
 
 describe('leave', () => {
   const request = (id: number, type: TimeOffRequest['type'], startDate: string, endDate: string, status: TimeOffRequest['status'] = 'Approved', employeeId = 1): TimeOffRequest =>
@@ -109,6 +110,63 @@ describe('leave', () => {
     it('should refuse dates with no working days, or that run backwards', () => {
       expect(leaveProblem(londoner, [], { type: 'Vacation', startDate: '2026-11-14', endDate: '2026-11-15' })).toContain('weekends or public holidays');
       expect(leaveProblem(londoner, [], { type: 'Vacation', startDate: '2026-11-13', endDate: '2026-11-12' })).toContain("can't be before");
+    });
+  });
+
+  describe('counting without walking every day', () => {
+    /** The old way, one day at a time: the arithmetic has to agree with it. */
+    const walk = (start: string, end: string, location?: string, year?: number) => {
+      let count = 0;
+      for (const day = new Date(`${start}T00:00:00`); day <= new Date(`${end}T00:00:00`); day.setDate(day.getDate() + 1)) {
+        if ((year === undefined || day.getFullYear() === year) && isWorkingDay(toIsoDate(day), location)) count++;
+      }
+      return count;
+    };
+
+    it('should agree with counting day by day, across offices, years and holidays', () => {
+      let seed = 42;
+      const random = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+      const base = new Date(2025, 10, 1);
+      for (let i = 0; i < 2000; i++) {
+        const start = new Date(base.getFullYear(), base.getMonth(), base.getDate() + Math.floor(random() * 800));
+        const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + Math.floor(random() * 120));
+        const location = [undefined, 'London', 'Lisbon', 'Berlin', 'Remote'][i % 5];
+        const year = i % 3 === 0 ? start.getFullYear() + (i % 2) : undefined;
+        const [a, b] = [toIsoDate(start), toIsoDate(end)];
+        expect(workingDays(a, b, location, year)).withContext(`${a}..${b} ${location} ${year}`).toBe(walk(a, b, location, year));
+      }
+    });
+
+    it('should count a huge range at once, and nothing for dates that are not real', () => {
+      const started = performance.now();
+      expect(workingDays('0001-01-01', '9999-12-31', 'London')).toBeGreaterThan(2_000_000);
+      expect(performance.now() - started).toBeLessThan(50);
+      expect(workingDays('2026-02-30', '2026-03-05', 'London')).toBe(0);
+      expect(workingDays('soon', '2026-03-05')).toBe(0);
+      expect(workingDays('2026-03-05', '2026-03-01')).toBe(0);
+    });
+  });
+
+  describe('date ranges', () => {
+    it('should accept real dates up to a year apart', () => {
+      expect(dateRangeProblem('2027-01-01', '2027-12-31')).toBeNull();
+      expect(dateRangeProblem('2028-01-01', '2028-12-31')).toBeNull(); // a leap year: 366 days
+      expect(dateRangeProblem('2027-03-01', '2027-03-01')).toBeNull();
+    });
+
+    it('should refuse anything longer, backwards or not a real date', () => {
+      expect(dateRangeProblem('2027-01-01', '2028-01-02')).toBe('Book at most a year at a time.');
+      expect(dateRangeProblem('0001-01-01', '9999-12-31')).toBe('Book at most a year at a time.');
+      expect(dateRangeProblem('2027-03-02', '2027-03-01')).toBe("The last day can't be before the first day.");
+      expect(dateRangeProblem('2027-02-29', '2027-03-01')).toBe('Pick a first and a last day.');
+      expect(dateRangeProblem('', '2027-03-01')).toBe('Pick a first and a last day.');
+      expect(dateRangeProblem(20270301, '2027-03-01')).toBe('Pick a first and a last day.');
+    });
+
+    it('should check the range before anything else', () => {
+      const person = { id: 1, location: 'London' as const };
+      expect(leaveProblem(person, [], { type: 'Maternity Leave', startDate: '0001-01-01', endDate: '9999-12-31' }))
+        .toBe('Book at most a year at a time.');
     });
   });
 });

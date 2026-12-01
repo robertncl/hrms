@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { HttpClient, HttpErrorResponse, HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpHeaders, HttpInterceptorFn, HttpRequest, HttpResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { Observable, firstValueFrom } from 'rxjs';
 import { DemoBackend, demoBackendInterceptor } from './demo-backend';
 import { DEMO_ACCOUNTS, DEMO_PASSWORD, ROLE_PERMISSIONS, createDemoDatabase, daysFromToday, workEmail } from './demo-data';
@@ -1647,6 +1647,56 @@ describe('DemoBackend', () => {
       const db = (migrated as unknown as { db: typeof seed }).db;
       expect(db.surveys.length).toBe(3);
       expect(db['survey-responses'].length).toBe(23);
+    });
+  });
+
+  describe('leave dates', () => {
+    const book = (body: Record<string, unknown>) =>
+      request(http.post<TimeOffRequest>('/time-off-requests', { employeeId: 2, type: 'Maternity Leave', ...body }));
+    const message = async (promise: Promise<unknown>) => {
+      try {
+        await promise;
+        return 'allowed';
+      } catch (error) {
+        const { status, error: body } = error as HttpErrorResponse;
+        return `${status} ${body?.message ?? ''}`.trim();
+      }
+    };
+
+    it('should refuse dates that are not real, or a range longer than a year', async () => {
+      expect(await message(book({ startDate: '0001-01-01', endDate: '9999-12-31' }))).toBe('422 Book at most a year at a time.');
+      expect(await message(book({ startDate: '2027-02-30', endDate: '2027-03-01' }))).toBe('422 Pick a first and a last day.');
+      expect(await message(book({ startDate: 'soon', endDate: '2027-03-01' }))).toBe('422 Pick a first and a last day.');
+      expect(await message(book({ type: 'Holiday', startDate: '2027-06-07', endDate: '2027-06-07' }))).toBe('400 Unknown type of leave');
+    });
+
+    it('should check every edit, including to a pending request', async () => {
+      const booked = await book({ type: 'Vacation', startDate: '2027-06-07', endDate: '2027-06-07' });
+      expect(await message(request(http.patch(`/time-off-requests/${booked.id}`, { endDate: '9999-12-31' }))))
+        .toBe('422 Book at most a year at a time.');
+      expect(await message(request(http.patch(`/time-off-requests/${booked.id}`, { type: 'Sabbatical' })))).toBe('400 Unknown type of leave');
+      expect(await message(request(http.patch(`/time-off-requests/${booked.id}`, { status: 'Done' })))).toBe('400 Unknown status');
+      expect(await message(request(http.patch(`/time-off-requests/${booked.id}`, { status: 'Rejected', startDate: 'x' }))))
+        .toBe('422 Pick a first and a last day.');
+      expect(await message(request(http.put(`/time-off-requests/${booked.id}`, { ...booked, endDate: '9999-12-31' }))))
+        .toBe('422 Book at most a year at a time.');
+      // A sensible change still goes through, and the comment alone is never checked.
+      expect(await message(request(http.patch(`/time-off-requests/${booked.id}`, { endDate: '2027-06-08' })))).toBe('allowed');
+      expect(await message(request(http.patch(`/time-off-requests/${booked.id}`, { comment: 'Moving house' })))).toBe('allowed');
+    });
+
+    it('should still answer quickly when saved data holds a huge range', async () => {
+      const old = createDemoDatabase();
+      old['time-off-requests'].push({ id: 999, employeeId: 2, type: 'Vacation', status: 'Pending', startDate: '0001-01-01', endDate: '9999-12-31' });
+      localStorage.setItem('acme-people-db', JSON.stringify(old));
+      const restored = TestBed.runInInjectionContext(() => new DemoBackend());
+      restored.latency = 0;
+      const started = performance.now();
+      const balances = await firstValueFrom(restored.handle(new HttpRequest('GET', '/leave-balances?employeeId=2', {
+        headers: new HttpHeaders({ Authorization: `Bearer ${token}` }),
+      }))!);
+      expect((balances as HttpResponse<LeaveBalance[]>).body!.length).toBe(3);
+      expect(performance.now() - started).toBeLessThan(200);
     });
   });
 });
