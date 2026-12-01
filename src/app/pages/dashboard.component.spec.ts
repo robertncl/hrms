@@ -21,6 +21,8 @@ import { CompensationService } from '../services/compensation.service';
 import { PerformanceService } from '../services/performance.service';
 import { JourneyService } from '../services/journey.service';
 import { DocumentService } from '../services/document.service';
+import { SurveyService } from '../services/survey.service';
+import { Survey } from '../infrastructure/types/survey';
 import { DocumentRecord } from '../infrastructure/types/document';
 import { Journey, JourneyTask } from '../infrastructure/types/journey';
 import { Review, ReviewCycle } from '../infrastructure/types/performance';
@@ -81,6 +83,8 @@ describe('DashboardComponent', () => {
   let journeyTasks: JourneyTask[] = [];
   /** Empty unless a test needs documents. */
   let documents: DocumentRecord[] = [];
+  /** Empty unless a test needs surveys. */
+  let surveys: Survey[] = [];
   let getSalaryChanges: jasmine.Spy;
 
   beforeEach(async () => {
@@ -97,6 +101,7 @@ describe('DashboardComponent', () => {
     journeys = [];
     journeyTasks = [];
     documents = [];
+    surveys = [];
     getSalaryChanges = jasmine.createSpy('getSalaryChanges').and.callFake(() => of(salaryChanges));
     mockCandidateService = { getCandidates: jasmine.createSpy('getCandidates').and.returnValue(of(candidates)) };
     mockTimeOffRequestService = {
@@ -120,6 +125,7 @@ describe('DashboardComponent', () => {
         { provide: PerformanceService, useValue: { getReviews: () => of(reviews), getCycles: () => of(cycles) } },
         { provide: JourneyService, useValue: { getJourneys: () => of(journeys), getTasks: () => of(journeyTasks) } },
         { provide: DocumentService, useValue: { getDocuments: () => of(documents) } },
+        { provide: SurveyService, useValue: { getSurveys: () => of(surveys) } },
       ],
     }).compileComponents();
 
@@ -451,6 +457,30 @@ describe('DashboardComponent', () => {
       expect(docRows()).toEqual([]);
       render('HR Administrator');
       expect(docRows().map((r) => r.includes('Passport'))).toEqual([true]);
+    });
+  });
+
+  describe('surveys', () => {
+    beforeEach(() => {
+      const survey = (id: number, extra: Partial<Survey>): Survey => ({
+        id, title: `Survey ${id}`, questions: [{ id: 'q1', kind: 'scale', text: 'x' }], audience: 'Everyone', status: 'Open',
+        closesAt: daysFromToday(2), createdBy: 'HR', responded: false, ...extra,
+      });
+      surveys = [survey(1, { title: 'Q4 pulse' }), survey(2, { responded: true }), survey(3, { status: 'Closed' })];
+    });
+    const surveyRows = () => Array.from(fixture.nativeElement.querySelectorAll('.row-item') as NodeListOf<HTMLElement>)
+      .map((r) => r.textContent!.replace(/\s+/g, ' ').trim()).filter((t) => t.includes('Survey ·'));
+
+    it('should ask people to answer open surveys they have not answered', () => {
+      render('Employee', 1);
+      expect(surveyRows().length).toBe(1);
+      expect(surveyRows()[0]).toContain('Survey · Q4 pulse');
+      expect(surveyRows()[0]).toContain('Closes in 2 days');
+    });
+
+    it('should not ask someone outside the directory', () => {
+      render('Recruiter');
+      expect(surveyRows()).toEqual([]);
     });
   });
 });

@@ -27,6 +27,9 @@ import { appendAudit, describeChange } from './demo-audit';
 import { DocumentCategory, MAX_TOTAL_DOCUMENT_BYTES, SELF_SERVICE_CATEGORIES } from '../infrastructure/types/document';
 import { documentProblem, formatBytes, safeFileName } from '../shared/functions/documents';
 import { StoredDocument } from './demo-documents';
+import { StoredSurvey } from './demo-surveys';
+import { Survey } from '../infrastructure/types/survey';
+import { answersProblem, effectiveStatus, inAudience, shuffled, surveyProblem, surveyResults } from '../shared/functions/surveys';
 import {
     DEMO_ACCOUNTS,
     DEMO_DOMAIN,
@@ -41,7 +44,7 @@ import {
 
 const STORAGE_KEY = 'acme-people-db';
 
-type Collection = Exclude<keyof DemoDatabase, 'users' | 'audit-log'>;
+type Collection = Exclude<keyof DemoDatabase, 'users' | 'audit-log' | 'survey-responses'>;
 type Row = { id: number } & Record<string, unknown>;
 type Result = { status: number; body: unknown };
 
@@ -51,6 +54,7 @@ const COLLECTIONS: Collection[] = [
     'goals', 'review-cycles', 'reviews',
     'journeys', 'journey-tasks',
     'documents',
+    'surveys',
 ];
 
 /** Collections of one person's pay: each row is seen only by them and whoever may see their pay. */
@@ -87,6 +91,7 @@ const ACTIONS: Record<Permissions, string> = {
     ManageJourneys: 'run onboarding and offboarding',
     ViewAuditLog: 'read the audit log',
     ManageDocuments: "file other people's documents",
+    ManageSurveys: 'run surveys',
 };
 const forbidden = (permission: Permissions): Result => fail(403, `Your role can't ${ACTIONS[permission]}.`);
 const outsideTeam = (): Result => fail(403, 'You can only do this for people who report to you.');
@@ -143,6 +148,10 @@ export class DemoBackend {
             result = this.auditLog(req, url.searchParams);
         } else if (first === 'documents' && second && third === 'content' && rest.length === 0) {
             result = this.documentContent(req, Number(second));
+        } else if (first === 'surveys' && second && third === 'responses' && rest.length === 0) {
+            result = this.respond(req, Number(second));
+        } else if (first === 'surveys' && second && third === 'results' && rest.length === 0) {
+            result = this.results(req, Number(second));
         } else if (COLLECTIONS.includes(first as Collection) && !third) {
             const collection = first as Collection;
             const rows = this.db[collection] as unknown as Row[];
@@ -420,6 +429,9 @@ export class DemoBackend {
                 const selfService = own(body['employeeId']) && SELF_SERVICE_CATEGORIES.includes(body['category'] as DocumentCategory);
                 return selfService ? null : fail(403, 'Only HR files contracts, payslips and policies, or documents for someone else.');
             }
+            case 'surveys':
+                // Reads are filtered row by row (see seesSurvey); answering has its own route.
+                return method === 'GET' ? null : need('ManageSurveys');
             case 'journey-tasks':
                 if (method === 'GET') return null;
                 if (method === 'PUT') return fail(405, 'Change a task with PATCH.');
@@ -453,7 +465,77 @@ export class DemoBackend {
         if (PERFORMANCE_RECORDS.includes(collection)) return this.seesPerformance(account, row['employeeId']);
         if (JOURNEY_RECORDS.includes(collection)) return this.seesJourney(account, row['employeeId']);
         if (collection === 'documents') return this.seesDocument(account, row);
+        if (collection === 'surveys') return this.seesSurvey(account, row as unknown as StoredSurvey);
         return true;
+    }
+
+    /** HR sees every survey; everyone else the ones opened for them. */
+    private seesSurvey(account: DemoAccount, survey: StoredSurvey): boolean {
+        if (permissionsFor(account.role).ManageSurveys) return true;
+        const department = this.db.employees.find(e => e.id === account.employeeId)?.department;
+        return survey.status !== 'Draft' && inAudience(survey, department);
+    }
+
+    /** Everyone a survey is for: the whole directory, or one department. */
+    private audienceOf(survey: Pick<Survey, 'audience'>): number {
+        return this.db.employees.filter(e => inAudience(survey, e.department)).length;
+    }
+
+    /**
+     * POST /surveys/:id/responses with { answers }. Stored without who gave
+     * them or when; only the fact that this person has answered is kept, so
+     * they can't answer twice and the response rate can be counted.
+     */
+    private respond(req: HttpRequest<unknown>, id: number): Result {
+        const account = this.signedIn(req);
+        if (!account) return fail(401, 'Your session has ended. Sign in again.');
+        if (req.method !== 'POST') return fail(405, 'Method not allowed');
+        const survey = this.db.surveys.find(s => s.id === id);
+        if (!survey || !this.seesSurvey(account, survey)) return fail(404, `No survey with id ${id}`);
+        if (account.employeeId === undefined) return fail(403, 'Only people in the directory answer surveys.');
+        const person = this.db.employees.find(e => e.id === account.employeeId);
+        if (!inAudience(survey, person?.department)) return fail(403, "This survey isn't for your team.");
+        if (effectiveStatus(survey, daysFromToday(0)) !== 'Open') return fail(409, 'This survey is closed.');
+        if (survey.respondents.includes(account.employeeId)) return fail(409, "You've already answered this survey.");
+        const answers = (req.body as { answers?: unknown } | null)?.answers;
+        const problem = answersProblem(survey.questions, answers);
+        if (problem) return fail(422, problem);
+        // Keep only real answers: trimmed comments, nothing empty.
+        const kept: Record<string, number | string> = {};
+        for (const [key, value] of Object.entries(answers as Record<string, number | string>)) {
+            if (typeof value === 'string') {
+                if (value.trim()) kept[key] = value.trim();
+            } else {
+                kept[key] = value;
+            }
+        }
+        this.db['survey-responses'].push({
+            id: nextId(this.db['survey-responses']), surveyId: survey.id, answers: kept,
+            ...(person?.department ? { department: person.department } : {}),
+        });
+        survey.respondents = [...survey.respondents, account.employeeId].sort((a, b) => a - b);
+        // The log says who answered, which isn't secret; it never says what.
+        this.audit(account, { action: 'Updated', entity: 'surveys', entityId: survey.id, summary: `Answered survey “${survey.title}”` });
+        return ok({ responded: true }, 201);
+    }
+
+    /**
+     * GET /surveys/:id/results: totals only, never anyone's answers. HR sees
+     * them at any time, with comments; everyone it was for sees the scores
+     * once it closes. Groups under the anonymity threshold are left out.
+     */
+    private results(req: HttpRequest<unknown>, id: number): Result {
+        const account = this.signedIn(req);
+        if (!account) return fail(401, 'Your session has ended. Sign in again.');
+        if (req.method !== 'GET') return fail(405, 'Method not allowed');
+        const survey = this.db.surveys.find(s => s.id === id);
+        if (!survey || !this.seesSurvey(account, survey)) return fail(404, `No survey with id ${id}`);
+        const manages = permissionsFor(account.role).ManageSurveys;
+        if (!manages && effectiveStatus(survey, daysFromToday(0)) !== 'Closed') {
+            return fail(403, 'Results are shared once the survey closes.');
+        }
+        const responses = this.db['survey-responses'].filter(r => r.surveyId === survey.id);
+        return ok(surveyResults(survey, responses, this.audienceOf(survey), manages, shuffled));
     }
 
     /** Company-wide documents are for everyone; anyone else's are for them and HR only. */
@@ -590,6 +672,7 @@ export class DemoBackend {
                             ? { employeeId: this.db.journeys.find(j => j.id === body['journeyId'])?.employeeId, doneAt: undefined, doneBy: undefined }
                             : {}),
                         ...(collection === 'documents' ? this.documentStamp(account, body) : {}),
+                        ...(collection === 'surveys' ? { status: 'Draft', createdBy: account.name, respondents: [], openedAt: undefined, closedAt: undefined } : {}),
                         id: nextId(rows),
                     } as Row;
                     for (const key of Object.keys(created)) {
@@ -598,7 +681,8 @@ export class DemoBackend {
                     if (collection === 'goals') Object.assign(created, settleGoal(created as unknown as { progress: number; status: 'Done' }));
                     const rejection = this.validateCreate(collection, body) ?? this.validatePay(collection, created)
                         ?? this.validatePerformance(collection, created) ?? this.validateJourney(collection, created)
-                        ?? this.validateDocument(collection, created);
+                        ?? this.validateDocument(collection, created)
+                        ?? this.validateSurvey(created);
                     if (rejection) {
                         return rejection;
                     }
@@ -651,13 +735,18 @@ export class DemoBackend {
                 if (collection === 'salary-changes') {
                     this.stampDecision(before, next, account);
                 }
+                if (collection === 'surveys') {
+                    const refused = this.surveyChange(before as unknown as StoredSurvey, next as unknown as StoredSurvey);
+                    if (refused) return refused;
+                }
                 if (collection === 'goals') {
                     Object.assign(next, settleGoal(next as unknown as { progress: number; status: 'Done' }), { updatedBy: account.name, updatedAt: daysFromToday(0) });
                 }
                 const refused = (checkBalance ? this.leaveRefusal(next as unknown as TimeOffRequest, true) : null)
                     ?? this.validatePay(collection, next, before)
                     ?? this.validatePerformance(collection, next, before)
-                    ?? this.validateJourney(collection, next, before);
+                    ?? this.validateJourney(collection, next, before)
+                    ?? (collection === 'surveys' ? this.validateSurvey(next) : null);
                 if (refused) {
                     return refused;
                 }
@@ -665,6 +754,9 @@ export class DemoBackend {
                 return ok(this.view(collection, rows[index], account));
             }
             case 'DELETE':
+                if (collection === 'surveys' && rows[index]['status'] !== 'Draft') {
+                    return fail(409, 'A survey people have seen is kept. Close it instead.');
+                }
                 rows.splice(index, 1);
                 if (collection === 'employees') {
                     this.removeEmployeeReferences(id!);
@@ -686,6 +778,17 @@ export class DemoBackend {
 
     /** Returns a copy of the row as `account` may see it, with derived fields filled in. */
     private view(collection: Collection, row: Row, account: DemoAccount): unknown {
+        if (collection === 'surveys') {
+            // Who answered stays on the server: only whether you did, and how many did.
+            const { respondents, ...survey } = row as unknown as StoredSurvey;
+            return {
+                ...structuredClone(survey),
+                status: effectiveStatus(survey, daysFromToday(0)),
+                responded: account.employeeId !== undefined && respondents.includes(account.employeeId),
+                responseCount: this.db['survey-responses'].filter(r => r.surveyId === survey.id).length,
+                eligible: this.audienceOf(survey),
+            };
+        }
         if (collection === 'documents') {
             // The file comes only from /documents/:id/content, never in a listing.
             const { content: _, ...record } = row;
@@ -771,6 +874,44 @@ export class DemoBackend {
         if (used + (row['size'] as number) > MAX_TOTAL_DOCUMENT_BYTES) {
             return fail(413, `Document storage is full (${formatBytes(MAX_TOTAL_DOCUMENT_BYTES)} in this demo). Remove a document first.`);
         }
+        return null;
+    }
+
+    private validateSurvey(row: Row): Result | null {
+        if (!('questions' in row) || !('respondents' in row)) return null;
+        const problem = surveyProblem(row);
+        return problem ? fail(422, problem) : null;
+    }
+
+    /**
+     * What may change about a survey: anything while it's a draft; once
+     * open, only its title, description, closing day and closing it; once
+     * closed, nothing. Who has answered never changes this way.
+     */
+    private surveyChange(before: StoredSurvey, next: StoredSurvey): Result | null {
+        const today = daysFromToday(0);
+        const was = effectiveStatus(before, today);
+        next.respondents = before.respondents;
+        next.createdBy = before.createdBy;
+        // Counts the API works out are never stored.
+        for (const derived of ['responded', 'responseCount', 'eligible']) delete (next as unknown as Record<string, unknown>)[derived];
+        if (was === 'Closed') return fail(409, 'A closed survey is kept as it was.');
+        if (was === 'Open') {
+            const answersWouldShift = JSON.stringify(next.questions) !== JSON.stringify(before.questions) || next.audience !== before.audience;
+            if (answersWouldShift) return fail(409, "Questions and audience can't change once a survey is open: answers would stop matching them.");
+            if (next.status === 'Draft') return fail(409, "An open survey can't go back to being a draft.");
+        }
+        if (next.status === 'Open' && was === 'Draft') {
+            if (next.closesAt < today) return fail(422, 'Pick a closing day that is still to come.');
+            next.openedAt = today;
+        }
+        if (next.status === 'Closed') {
+            if (was === 'Draft') return fail(409, "A draft can't be closed. Open it first, or delete it.");
+            next.closedAt = today;
+            // Closing early moves the closing day to today.
+            if (next.closesAt > today) next.closesAt = today;
+        }
+        if (!['Draft', 'Open', 'Closed'].includes(next.status)) return fail(400, 'Unknown status');
         return null;
     }
 
@@ -1108,6 +1249,11 @@ function migrate(stored: Partial<DemoDatabase>): DemoDatabase {
         db['salary-changes'] = seed['salary-changes'].filter(c => employeeIds.has(c.employeeId));
         db['stock-grants'] = seed['stock-grants'].filter(g => employeeIds.has(g.employeeId));
     }
+    // Surveys arrived after documents.
+    if (!Array.isArray(stored.surveys) || !Array.isArray(stored['survey-responses'])) {
+        db.surveys = seed.surveys;
+        db['survey-responses'] = seed['survey-responses'];
+    }
     // Documents arrived with the audit log.
     if (!Array.isArray(stored.documents)) {
         const employeeIds = new Set(db.employees.map(e => e.id));
@@ -1196,6 +1342,7 @@ function defaultsFor(collection: Collection): Record<string, unknown> {
         case 'journeys':
         case 'journey-tasks':
         case 'documents':
+        case 'surveys':
             return {};
     }
 }

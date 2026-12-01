@@ -19,6 +19,7 @@ import { Journey, JourneyTask } from 'src/app/infrastructure/types/journey';
 import { canDoTask } from 'src/app/pages/journeys/journeys';
 import { DocumentRecord } from 'src/app/infrastructure/types/document';
 import { daysToExpiry, hasAcknowledged } from 'src/app/shared/functions/documents';
+import { Survey } from 'src/app/infrastructure/types/survey';
 import { formatChange, formatMoney, percentChange, previousSalary } from 'src/app/shared/functions/pay';
 
 export type QueueKind = 'all' | 'timeoff' | 'hiring' | 'training' | 'pay' | 'reviews' | 'tasks';
@@ -364,6 +365,23 @@ function documentItems(documents: DocumentRecord[], employees: Employee[], viewe
   return items;
 }
 
+/** Open surveys the viewer hasn't answered yet (the API only lists the ones meant for them). */
+function surveyItems(surveys: Survey[], viewer: QueueViewer, today: Date): QueueItem[] {
+  if (viewer.employeeId === undefined) return [];
+  const todayMs = midnight(today).getTime();
+  return surveys
+    .filter((s) => s.status === 'Open' && !s.responded)
+    .map((survey) => {
+      const days = Math.round((parseDay(survey.closesAt) - todayMs) / DAY_MS);
+      return {
+        id: `survey-${survey.id}`, kind: 'tasks' as const, name: 'ACME', what: `Survey · ${survey.title}`,
+        note: `${survey.questions.length} questions, anonymous. Closes ${formatRange(survey.closesAt, survey.closesAt)}.`,
+        ...(days <= 3 ? { tag: days <= 0 ? 'Closes today' : `Closes in ${days} ${days === 1 ? 'day' : 'days'}`, tone: 'warning' as const } : {}),
+        urgent: false, primary: 'Answer', secondary: 'Open', link: ['/surveys', survey.id],
+      };
+    });
+}
+
 /**
  * The Home queue: pending time off first (it has a deadline), then hiring
  * steps that are blocking someone else. Urgent items float to the top of
@@ -382,6 +400,7 @@ export function buildDecisionQueue(
   performance: QueuePerformance = { reviews: [], cycles: [] },
   journeys: QueueJourneys = { journeys: [], tasks: [] },
   documents: DocumentRecord[] = [],
+  surveys: Survey[] = [],
   viewer: QueueViewer = EVERYTHING,
   today = new Date(),
 ): QueueItem[] {
@@ -404,6 +423,7 @@ export function buildDecisionQueue(
     ...reviewItems(performance, employees, viewer, scope, today),
     ...taskItems(journeys, employees, viewer, today),
     ...documentItems(documents, employees, viewer, today),
+    ...surveyItems(surveys, viewer, today),
   ];
   return items.sort((a, b) => Number(b.urgent) - Number(a.urgent));
 }

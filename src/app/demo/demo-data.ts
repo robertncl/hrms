@@ -11,6 +11,7 @@ import { PerformanceData, createPerformanceData } from './demo-performance';
 import { JourneyData, createJourneyData } from './demo-journeys';
 import { seedAuditLog } from './demo-audit';
 import { DocumentData, createDocumentData } from './demo-documents';
+import { SurveyData, createSurveyData } from './demo-surveys';
 import { AuditEntry } from '../infrastructure/types/audit';
 
 export type DemoRole = 'HR Administrator' | 'Team Lead' | 'Recruiter' | 'Learning Coordinator' | 'Employee';
@@ -36,7 +37,7 @@ export type DemoDatabase = {
     enrollments: StoredEnrollment[];
     /** Append-only: written by the API, never through the REST routes. */
     'audit-log': AuditEntry[];
-} & CompensationData & PerformanceData & JourneyData & DocumentData;
+} & CompensationData & PerformanceData & JourneyData & DocumentData & SurveyData;
 
 export type StoredEnrollment = Omit<Enrollment, 'status' | 'progress'>;
 
@@ -176,7 +177,7 @@ export function createDemoDatabase(today = new Date()): DemoDatabase {
         details: EmployeeDetails,
     ) => employee(id, firstName, lastName, position, level, details, today);
 
-    const db: Omit<DemoDatabase, keyof CompensationData | keyof PerformanceData | keyof JourneyData | keyof DocumentData | 'audit-log'> = {
+    const db: Omit<DemoDatabase, keyof CompensationData | keyof PerformanceData | keyof JourneyData | keyof DocumentData | keyof SurveyData | 'audit-log'> = {
         users: [],
         // Two reporting lines: Olivia Bennett heads Engineering, with Evelyn Kim's
         // Delivery team under her; Sophia Lindqvist heads Design and Quality.
@@ -295,6 +296,7 @@ export function createDemoDatabase(today = new Date()): DemoDatabase {
         ...createPerformanceData(db.employees, today),
         ...createJourneyData(db.employees, today),
         ...createDocumentData(db.employees, today),
+        ...createSurveyData(db.employees, today),
         'audit-log': seedAuditLog(today),
     };
 }

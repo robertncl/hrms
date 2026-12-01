@@ -27,15 +27,15 @@ describe('PeopleSectionsComponent', () => {
   };
 
   it('should add Compensation for people who can see others\' pay', () => {
-    expect(links('HR Administrator')).toEqual(['People /employees/list', 'Org chart /employees/org', 'Projects /work/projects', 'Performance /performance', 'Onboarding /journeys', 'Documents /documents', 'Compensation /compensation', 'Audit log /audit']);
+    expect(links('HR Administrator')).toEqual(['People /employees/list', 'Org chart /employees/org', 'Projects /work/projects', 'Performance /performance', 'Onboarding /journeys', 'Documents /documents', 'Surveys /surveys', 'Compensation /compensation', 'Audit log /audit']);
     expect(links('Team Lead', 1)).toContain('Compensation /compensation');
   });
 
   it('should give everyone else with a People record their own pay', () => {
-    expect(links('Employee', 15)).toEqual(['People /employees/list', 'Org chart /employees/org', 'Projects /work/projects', 'Performance /performance', 'Onboarding /journeys', 'Documents /documents', 'Your pay /compensation/15']);
+    expect(links('Employee', 15)).toEqual(['People /employees/list', 'Org chart /employees/org', 'Projects /work/projects', 'Performance /performance', 'Onboarding /journeys', 'Documents /documents', 'Surveys /surveys', 'Your pay /compensation/15']);
   });
 
   it('should leave pay out for someone with neither', () => {
-    expect(links('Recruiter')).toEqual(['People /employees/list', 'Org chart /employees/org', 'Projects /work/projects', 'Performance /performance', 'Onboarding /journeys', 'Documents /documents']);
+    expect(links('Recruiter')).toEqual(['People /employees/list', 'Org chart /employees/org', 'Projects /work/projects', 'Performance /performance', 'Onboarding /journeys', 'Documents /documents', 'Surveys /surveys']);
   });
 });

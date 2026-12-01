@@ -18,6 +18,7 @@ import { Journey, JourneyTask } from '../infrastructure/types/journey';
 import { AuditPage } from '../infrastructure/types/audit';
 import { DocumentRecord } from '../infrastructure/types/document';
 import { makePdf, toDataUrl } from '../shared/functions/documents';
+import { Survey, SurveyResults } from '../infrastructure/types/survey';
 
 describe('DemoBackend', () => {
   let http: HttpClient;
@@ -1534,6 +1535,118 @@ describe('DemoBackend', () => {
       const db = (migrated as unknown as { db: typeof seed }).db;
       expect(db.documents.some((d) => d.employeeId === 15)).toBeFalse();
       expect(db.documents.filter((d) => d.employeeId === undefined).length).toBe(3);
+    });
+  });
+
+  describe('surveys', () => {
+    const surveys = () => request(http.get<Survey[]>('/surveys'));
+    const results = (id: number) => request(http.get<SurveyResults>(`/surveys/${id}/results`));
+    const answerAll = (survey: { questions: { id: string; kind: string }[] }, score = 4) =>
+      Object.fromEntries(survey.questions.filter((q) => q.kind !== 'text').map((q) => [q.id, q.kind === 'enps' ? 8 : score]));
+    const respond = (id: number, answers: unknown) => request(http.post(`/surveys/${id}/responses`, { answers }));
+    const open = () => seed.surveys.find((s) => s.status === 'Open')!;
+    const message = async (promise: Promise<unknown>) => {
+      try {
+        await promise;
+        return 'allowed';
+      } catch (error) {
+        const { status, error: body } = error as HttpErrorResponse;
+        return `${status} ${body?.message ?? ''}`.trim();
+      }
+    };
+
+    it('should show drafts to HR only, and a department survey only to that department', async () => {
+      expect((await surveys()).map((s) => s.status)).toEqual(['Closed', 'Open', 'Draft']);
+      await signIn('employee@acme.com');
+      expect((await surveys()).map((s) => s.title)).toEqual(['Q3 engagement pulse', 'Q4 engagement pulse']);
+      await signIn('admin@acme.com');
+      await request(http.patch('/surveys/3', { status: 'Open' }));
+      await signIn('employee@acme.com');
+      expect((await surveys()).length).toBe(3);
+      await signIn('learning@acme.com');
+      expect((await surveys()).length).toBe(2);
+    });
+
+    it('should say whether you answered and how many did, but never who', async () => {
+      await signIn('employee@acme.com');
+      const [, q4] = await surveys();
+      expect(q4).toEqual(jasmine.objectContaining({ responded: false, responseCount: 9, eligible: 18 }));
+      expect('respondents' in q4).toBeFalse();
+    });
+
+    it('should take each person\'s answers once, while open, and count them', async () => {
+      await signIn('employee@acme.com');
+      expect(await message(respond(2, { q1: 4 }))).toContain('422 Answer');
+      expect(await message(respond(2, { ...answerAll(open()), comment: '  More focus time.  ' }))).toBe('allowed');
+      expect(await message(respond(2, answerAll(open())))).toBe("409 You've already answered this survey.");
+      expect((await surveys())[1]).toEqual(jasmine.objectContaining({ responded: true, responseCount: 10 }));
+      expect(await message(respond(1, answerAll(open())))).toBe('409 This survey is closed.');
+    });
+
+    it('should refuse answers from people the survey is not for', async () => {
+      await signIn('admin@acme.com');
+      await request(http.patch('/surveys/3', { status: 'Open' }));
+      await signIn('recruiter@acme.com');
+      expect(await message(respond(2, answerAll(open())))).toBe('403 Only people in the directory answer surveys.');
+      await signIn('learning@acme.com');
+      expect(await message(respond(3, { q1: 4, q2: 4 }))).toContain('404');
+    });
+
+    it('should never hand back anyone\'s answers, only totals', async () => {
+      await signIn('employee@acme.com');
+      await respond(2, { ...answerAll(open()), comment: 'Only for HR to read' });
+      await signIn('admin@acme.com');
+      const live = await results(2);
+      expect(live.responses).toBe(10);
+      expect(live.comments).toContain('Only for HR to read');
+      expect(JSON.stringify(live)).not.toContain('employeeId');
+      expect(await message(request(http.get('/survey-responses')))).toContain('404');
+      const entry = (await request(http.get<AuditPage>('/audit-log?limit=5'))).entries.find((e) => e.summary.startsWith('Answered'))!;
+      expect(entry).toEqual(jasmine.objectContaining({ actor: 'Charlotte Dubois', summary: 'Answered survey “Q4 engagement pulse”' }));
+      expect(JSON.stringify(entry)).not.toContain('Only for HR');
+    });
+
+    it('should share results with everyone once closed, without comments', async () => {
+      await signIn('employee@acme.com');
+      expect(await message(results(2))).toBe('403 Results are shared once the survey closes.');
+      const closed = await results(1);
+      expect(closed.responses).toBe(14);
+      expect(closed.hidden).toBeFalse();
+      expect(closed.comments).toEqual([]);
+      expect(closed.byDepartment.every((g) => g.responses >= 3)).toBeTrue();
+    });
+
+    it('should let only HR write surveys, and only change the questions of a draft', async () => {
+      const draft = { title: 'Pulse', questions: [{ id: 'q1', kind: 'scale', text: 'Fine?' }], audience: 'Everyone', closesAt: daysFromToday(10) };
+      const created = await request(http.post<Survey>('/surveys', { ...draft, status: 'Open', respondents: [15] }));
+      expect(created).toEqual(jasmine.objectContaining({ status: 'Draft', createdBy: 'Alex Morgan', responseCount: 0 }));
+      expect(await message(request(http.patch(`/surveys/${open().id}`, { questions: draft.questions }))))
+        .toBe("409 Questions and audience can't change once a survey is open: answers would stop matching them.");
+      expect(await message(request(http.patch(`/surveys/${open().id}`, { title: 'Q4 pulse' })))).toBe('allowed');
+      expect(await message(request(http.patch('/surveys/1', { title: 'Renamed' })))).toBe('409 A closed survey is kept as it was.');
+      expect(await message(request(http.patch(`/surveys/${created.id}`, { status: 'Closed' }))))
+        .toBe("409 A draft can't be closed. Open it first, or delete it.");
+      expect(await message(request(http.delete(`/surveys/${open().id}`)))).toBe('409 A survey people have seen is kept. Close it instead.');
+      expect(await message(request(http.delete(`/surveys/${created.id}`)))).toBe('allowed');
+      await signIn('lead@acme.com');
+      expect(await message(request(http.post('/surveys', draft)))).toBe("403 Your role can't run surveys.");
+    });
+
+    it('should close early, moving the closing day to today, and log it', async () => {
+      const closed = await request(http.patch<Survey>(`/surveys/${open().id}`, { status: 'Closed' }));
+      expect(closed).toEqual(jasmine.objectContaining({ status: 'Closed', closesAt: daysFromToday(0), closedAt: daysFromToday(0) }));
+      expect((await request(http.get<AuditPage>('/audit-log?limit=1'))).entries[0].summary).toBe('Closed survey “Q4 engagement pulse”');
+    });
+
+    it('should add surveys to demo data saved before they existed', () => {
+      const old = createDemoDatabase() as unknown as Record<string, unknown>;
+      delete old['surveys'];
+      delete old['survey-responses'];
+      localStorage.setItem('acme-people-db', JSON.stringify(old));
+      const migrated = TestBed.runInInjectionContext(() => new DemoBackend());
+      const db = (migrated as unknown as { db: typeof seed }).db;
+      expect(db.surveys.length).toBe(3);
+      expect(db['survey-responses'].length).toBe(23);
     });
   });
 });

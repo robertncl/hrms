@@ -20,6 +20,7 @@ import { PermissionsService } from 'src/app/services/permissions.service';
       <a class="tab" routerLink="/performance" routerLinkActive="is-active" ariaCurrentWhenActive="page">Performance</a>
       <a class="tab" routerLink="/journeys" routerLinkActive="is-active" ariaCurrentWhenActive="page">Onboarding</a>
       <a class="tab" routerLink="/documents" routerLinkActive="is-active" ariaCurrentWhenActive="page">Documents</a>
+      <a class="tab" routerLink="/surveys" routerLinkActive="is-active" ariaCurrentWhenActive="page">Surveys</a>
       @if (canViewPay()) {
         <a class="tab" routerLink="/compensation" routerLinkActive="is-active"
           [routerLinkActiveOptions]="{ exact: true }" ariaCurrentWhenActive="page">Compensation</a>
