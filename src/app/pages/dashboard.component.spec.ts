@@ -18,6 +18,8 @@ import { DemoRole, daysFromToday } from '../demo/demo-data';
 import { User } from '../infrastructure/types/user';
 import { grantRole } from 'src/testing/roles';
 import { CompensationService } from '../services/compensation.service';
+import { PerformanceService } from '../services/performance.service';
+import { Review, ReviewCycle } from '../infrastructure/types/performance';
 import { SalaryChange } from '../infrastructure/types/compensation';
 
 describe('DashboardComponent', () => {
@@ -67,6 +69,9 @@ describe('DashboardComponent', () => {
   const text = () => fixture.nativeElement.textContent as string;
   /** Empty unless a test needs pay proposals. */
   let salaryChanges: SalaryChange[] = [];
+  /** Empty unless a test needs reviews. */
+  let reviews: Review[] = [];
+  let cycles: ReviewCycle[] = [];
   let getSalaryChanges: jasmine.Spy;
 
   beforeEach(async () => {
@@ -78,6 +83,8 @@ describe('DashboardComponent', () => {
     requests = buildRequests();
     enrollments = buildEnrollments();
     salaryChanges = [];
+    reviews = [];
+    cycles = [];
     getSalaryChanges = jasmine.createSpy('getSalaryChanges').and.callFake(() => of(salaryChanges));
     mockCandidateService = { getCandidates: jasmine.createSpy('getCandidates').and.returnValue(of(candidates)) };
     mockTimeOffRequestService = {
@@ -98,6 +105,7 @@ describe('DashboardComponent', () => {
         { provide: EnrollmentService, useValue: { getEnrollments: () => of(enrollments) } },
         { provide: AuthService, useValue: { currentUser } },
         { provide: CompensationService, useValue: { getSalaryChanges: (...args: unknown[]) => getSalaryChanges(...args) } },
+        { provide: PerformanceService, useValue: { getReviews: () => of(reviews), getCycles: () => of(cycles) } },
       ],
     }).compileComponents();
 
@@ -328,6 +336,46 @@ describe('DashboardComponent', () => {
       render('Team Lead', 9);
       expect(getSalaryChanges).not.toHaveBeenCalled();
       expect(tabLabels()).not.toContain('Pay 0');
+    });
+  });
+
+  describe('reviews', () => {
+    beforeEach(() => {
+      cycles = [{ id: 2, name: 'Year-end', periodStart: daysFromToday(-180), periodEnd: daysFromToday(10), selfReviewDue: daysFromToday(2), managerReviewDue: daysFromToday(20), status: 'Open' }];
+      const done = { rating: 4 as const, highlights: '', growth: '', submittedAt: daysFromToday(-1), author: 'Olivia Bennett' };
+      reviews = [
+        { id: 1, cycleId: 2, employeeId: 1, stage: 'Self review' },
+        { id: 2, cycleId: 2, employeeId: 2, stage: 'Manager review', self: done },
+        { id: 3, cycleId: 2, employeeId: 3, stage: 'Shared', self: done, manager: done },
+      ];
+    });
+    const reviewRows = () => Array.from(fixture.nativeElement.querySelectorAll('.row-item') as NodeListOf<HTMLElement>)
+      .filter((r) => r.textContent!.includes('Year-end'))
+      .map((r) => r.textContent!.replace(/\s+/g, ' ').trim());
+
+    it('should ask a person for their self review, flagged when it is due soon', () => {
+      render('Employee', 1);
+      expect(tabLabels()).toContain('Reviews 1');
+      const [row] = reviewRows();
+      expect(row).toContain('Year-end · your self review');
+      expect(row).toContain('Due in 2 days');
+    });
+
+    it('should ask a person to read a review shared with them', () => {
+      render('Employee', 3);
+      expect(reviewRows()[0]).toContain('Olivia Bennett has shared your review.');
+    });
+
+    it("should ask a reviewer for their reports' reviews, and leave the tab out when nothing waits", () => {
+      render('Team Lead', 9);
+      // First2 reports to nobody in this fixture, so scope comes from the fixture's managers.
+      expect(reviewRows().some((r) => r.includes('review to write'))).toBeFalse();
+      render('HR Administrator');
+      expect(reviewRows().filter((r) => r.includes('review to write')).length).toBe(1);
+
+      cycles = [{ ...cycles[0], status: 'Closed' }];
+      render('HR Administrator');
+      expect(tabLabels().some((t) => t.startsWith('Reviews'))).toBeFalse();
     });
   });
 });

@@ -13,6 +13,7 @@ import { LeaveBalance, nextWorkingDay } from '../shared/functions/leave';
 import { PayBand, SalaryChange, SharePrice, StockGrant } from '../infrastructure/types/compensation';
 import { currencyFor, currentSalary } from '../shared/functions/pay';
 import { sharePriceOn, vestedShares } from '../shared/functions/equity';
+import { Goal, Review, ReviewCycle } from '../infrastructure/types/performance';
 
 describe('DemoBackend', () => {
   let http: HttpClient;
@@ -965,6 +966,222 @@ describe('DemoBackend', () => {
       expect(db['salary-changes'].some((c) => c.employeeId === 2)).toBeFalse();
       expect(db['salary-changes'].some((c) => c.employeeId === 3)).toBeTrue();
       expect(db['stock-grants'].some((g) => g.employeeId === 2)).toBeFalse();
+    });
+  });
+
+  describe('performance', () => {
+    const message = async (promise: Promise<unknown>) => {
+      try {
+        await promise;
+        return 'allowed';
+      } catch (error) {
+        const { status, error: body } = error as HttpErrorResponse;
+        return `${status} ${body?.message ?? ''}`.trim();
+      }
+    };
+    const reviews = (query = '') => request(http.get<Review[]>(`/reviews${query}`));
+    const goals = (query = '') => request(http.get<Goal[]>(`/goals${query}`));
+    /** A person's review in the open year-end cycle. */
+    const reviewOf = (employeeId: number) => seed.reviews.find((r) => r.cycleId === 2 && r.employeeId === employeeId)!;
+    const patch = (id: number, body: unknown) => request(http.patch<Review>(`/reviews/${id}`, body));
+    const answers = { rating: 4, highlights: 'Shipped it.', growth: 'Mentor more.' };
+    const ids = (rows: { employeeId: number }[]) => [...new Set(rows.map((r) => r.employeeId))].sort((a, b) => a - b);
+    const OUTSIDE_TEAM = '403 You can only do this for people who report to you.';
+
+    describe('seed data', () => {
+      it('should give everyone a review in the open cycle, with their manager as reviewer', () => {
+        expect(seed['review-cycles'].filter((c) => c.status === 'Open').length).toBe(1);
+        for (const person of seed.employees) {
+          const review = reviewOf(person.id);
+          expect(review).withContext(person.firstName).toBeDefined();
+          expect(review.reviewerId).withContext(person.firstName).toBe(person.managerId ?? undefined);
+        }
+      });
+
+      it('should have Charlotte still to write hers, and three of Olivia\'s reports waiting on her', async () => {
+        await signIn('lead@acme.com');
+        const waiting = (await reviews('?cycleId=2')).filter((r) => r.stage === 'Manager review').map((r) => r.employeeId).sort((a, b) => a - b);
+        expect(waiting).toEqual([2, 4, 11]);
+        await signIn('employee@acme.com');
+        expect((await reviews('?cycleId=2'))[0].stage).toBe('Self review');
+      });
+    });
+
+    describe('who sees what', () => {
+      it('should show a person only their own reviews and goals', async () => {
+        await signIn('employee@acme.com');
+        expect(ids(await reviews())).toEqual([15]);
+        expect(ids(await goals())).toEqual([15]);
+        expect(await message(request(http.get(`/reviews/${reviewOf(2).id}`)))).toContain('404');
+      });
+
+      it("should show a lead their reporting line's, and their own", async () => {
+        await signIn('lead@acme.com');
+        expect(ids(await reviews('?cycleId=2'))).toEqual([1, 2, 4, 6, 8, 11, 12, 15, 16, 17, 18]);
+        expect(await reviews('?employeeId=3')).toEqual([]);
+      });
+
+      it("should keep the manager's side from the person until it is shared", async () => {
+        const id = reviewOf(15).id;
+        await signIn('employee@acme.com');
+        await patch(id, { self: answers, submit: true });
+        await signIn('lead@acme.com');
+        await patch(id, { manager: { ...answers, highlights: 'Draft' } });
+        expect((await request(http.get<Review>(`/reviews/${id}`))).manager?.highlights).toBe('Draft');
+
+        await signIn('employee@acme.com');
+        expect((await request(http.get<Review>(`/reviews/${id}`))).manager).toBeUndefined();
+        await signIn('lead@acme.com');
+        await patch(id, { manager: answers, submit: true });
+        await signIn('employee@acme.com');
+        expect((await request(http.get<Review>(`/reviews/${id}`))).manager?.rating).toBe(4);
+      });
+
+      it("should keep a person's draft self review from their reviewer", async () => {
+        await signIn('employee@acme.com');
+        await patch(reviewOf(15).id, { self: { ...answers, highlights: 'Draft' } });
+        await signIn('lead@acme.com');
+        expect((await request(http.get<Review>(`/reviews/${reviewOf(15).id}`))).self).toBeUndefined();
+        await signIn('employee@acme.com');
+        expect((await request(http.get<Review>(`/reviews/${reviewOf(15).id}`))).self?.highlights).toBe('Draft');
+      });
+
+      it('should not show anyone without a People record or review rights any reviews', async () => {
+        await signIn('recruiter@acme.com');
+        expect(await reviews()).toEqual([]);
+        expect(await goals()).toEqual([]);
+      });
+    });
+
+    describe('writing a review', () => {
+      it('should take a person through self review, manager review, sharing and acknowledging', async () => {
+        const id = reviewOf(15).id;
+        await signIn('employee@acme.com');
+        expect(await message(patch(id, { self: { ...answers, rating: undefined }, submit: true }))).toBe('422 Choose a rating before you submit.');
+        const submitted = await patch(id, { self: answers, submit: true });
+        expect(submitted.stage).toBe('Manager review');
+        expect(submitted.self).toEqual(jasmine.objectContaining({ author: 'Charlotte Dubois', submittedAt: daysFromToday(0) }));
+        expect(await message(patch(id, { self: answers }))).toBe('409 The self review has already been submitted.');
+        expect(await message(patch(id, { acknowledge: true }))).toBe('409 There is nothing to acknowledge until the review is shared.');
+
+        await signIn('lead@acme.com');
+        const shared = await patch(id, { manager: answers, submit: true });
+        expect(shared.stage).toBe('Shared');
+        expect(shared.manager?.author).toBe('Olivia Bennett');
+        expect(await message(patch(id, { manager: answers }))).toBe('409 This review has already been shared.');
+
+        await signIn('employee@acme.com');
+        expect((await patch(id, { acknowledge: true })).stage).toBe('Acknowledged');
+        expect(await message(patch(id, { acknowledge: true }))).toBe('409 This review is already acknowledged.');
+      });
+
+      it('should only let the person write or acknowledge their own side', async () => {
+        await signIn('lead@acme.com');
+        expect(await message(patch(reviewOf(15).id, { self: answers }))).toBe('403 Only the person being reviewed writes their self review.');
+        expect(await message(patch(reviewOf(1).id, { manager: answers }))).toBe("403 You can't write the manager's side of your own review.");
+        expect(await message(patch(reviewOf(18).id, { acknowledge: true }))).toBe('403 Only the person being reviewed acknowledges it.');
+      });
+
+      it("should not let a lead review another team, or anyone review before the self review is in", async () => {
+        await signIn('lead@acme.com');
+        // Another team's review is as good as missing to her.
+        expect(await message(patch(reviewOf(9).id, { manager: answers }))).toContain('404');
+        expect(await message(patch(reviewOf(15).id, { manager: answers })))
+          .toBe("409 The manager's review opens once the self review is in, or once it is due.");
+        await signIn('employee@acme.com');
+        expect(await message(patch(reviewOf(15).id, { manager: answers }))).toBe("403 You can't write the manager's side of your own review.");
+        await signIn('recruiter@acme.com');
+        expect(await message(patch(reviewOf(15).id, { manager: answers }))).toContain('404');
+      });
+
+      it('should accept one step at a time, through PATCH only', async () => {
+        await signIn('employee@acme.com');
+        expect(await message(patch(reviewOf(15).id, { rating: 5 }))).toBe('400 Send one step: self, manager or acknowledge.');
+        expect(await message(request(http.put(`/reviews/${reviewOf(15).id}`, {})))).toBe('405 Change a review one step at a time, with PATCH.');
+        await signIn('admin@acme.com');
+        expect(await message(request(http.post('/reviews', { cycleId: 2, employeeId: 1 })))).toBe('405 Reviews are created when a cycle starts.');
+      });
+    });
+
+    describe('cycles', () => {
+      const cycle = { name: 'Q1 check-in', periodStart: daysFromToday(1), periodEnd: daysFromToday(90), selfReviewDue: daysFromToday(95), managerReviewDue: daysFromToday(105) };
+
+      it('should allow one open cycle at a time, and freeze a closed one', async () => {
+        expect(await message(request(http.post('/review-cycles', cycle)))).toBe('409 Close the open cycle before starting another.');
+        await request(http.patch('/review-cycles/2', { status: 'Closed' }));
+        expect(await message(patch(reviewOf(2).id, { manager: answers }))).toBe('409 This review cycle is closed, so its reviews can no longer change.');
+        expect(await message(request(http.patch('/review-cycles/2', { status: 'Open' })))).toBe("409 A closed cycle can't be reopened.");
+      });
+
+      it('should give everyone who had started a review when a cycle starts', async () => {
+        await request(http.patch('/review-cycles/2', { status: 'Closed' }));
+        const started = await request(http.post<ReviewCycle>('/review-cycles', { ...cycle, status: 'Closed', startedAt: 'x' }));
+        expect(started.status).toBe('Open');
+        expect(started.startedAt).toBe(daysFromToday(0));
+        const created = await reviews(`?cycleId=${started.id}`);
+        expect(created.length).toBe(seed.employees.length);
+        expect(created.every((r) => r.stage === 'Self review')).toBeTrue();
+
+        // Removing the cycle removes its reviews.
+        await request(http.delete(`/review-cycles/${started.id}`));
+        expect(await reviews(`?cycleId=${started.id}`)).toEqual([]);
+      });
+
+      it('should let only HR run cycles, and check the dates', async () => {
+        await request(http.patch('/review-cycles/2', { status: 'Closed' }));
+        expect(await message(request(http.post('/review-cycles', { ...cycle, managerReviewDue: daysFromToday(90) }))))
+          .toBe('422 Manager reviews are due after self reviews.');
+        await signIn('lead@acme.com');
+        expect(await message(request(http.post('/review-cycles', cycle)))).toBe("403 Your role can't run review cycles.");
+      });
+    });
+
+    describe('goals', () => {
+      const goal = (employeeId: number, extra: Record<string, unknown> = {}) =>
+        ({ employeeId, title: 'Ship it', dueDate: daysFromToday(30), progress: 20, status: 'On track', ...extra });
+
+      it('should let people keep their own goals, stamped with who changed them', async () => {
+        await signIn('employee@acme.com');
+        const mine = await request(http.post<Goal>('/goals', goal(15)));
+        expect(mine.updatedBy).toBe('Charlotte Dubois');
+        const done = await request(http.patch<Goal>(`/goals/${mine.id}`, { progress: 100 }));
+        expect(done.status).toBe('Done');
+        expect(await message(request(http.post('/goals', goal(2))))).toBe("403 Your role can't review other people's performance.");
+        expect(await message(request(http.patch(`/goals/${mine.id}`, { employeeId: 2 })))).toBe("403 Your role can't review other people's performance.");
+        expect(await message(request(http.delete(`/goals/${mine.id}`)))).toBe('allowed');
+      });
+
+      it("should let a lead set their reports' goals, but not another team's", async () => {
+        await signIn('lead@acme.com');
+        expect(await message(request(http.post('/goals', goal(18))))).toBe('allowed');
+        expect(await message(request(http.post('/goals', goal(3))))).toBe(OUTSIDE_TEAM);
+      });
+
+      it('should refuse a goal that makes no sense', async () => {
+        expect(await message(request(http.post('/goals', goal(2, { title: '' }))))).toBe('422 Give the goal a title.');
+        expect(await message(request(http.post('/goals', goal(2, { progress: 150 }))))).toBe('422 Progress is a whole number from 0 to 100.');
+        expect(await message(request(http.post('/goals', goal(999))))).toBe('400 Unknown employee');
+      });
+    });
+
+    it("should remove someone's goals and reviews with them", async () => {
+      await request(http.delete('/employees/2'));
+      expect(await goals('?employeeId=2')).toEqual([]);
+      expect(await reviews('?employeeId=2')).toEqual([]);
+    });
+
+    it('should add performance to demo data saved before it existed', () => {
+      const old = createDemoDatabase() as unknown as Record<string, unknown> & { employees: Employee[] };
+      for (const key of ['goals', 'review-cycles', 'reviews']) delete old[key];
+      old.employees = old.employees.filter((e) => e.id !== 2);
+      localStorage.setItem('acme-people-db', JSON.stringify(old));
+
+      const migrated = TestBed.runInInjectionContext(() => new DemoBackend());
+      const db = (migrated as unknown as { db: typeof seed }).db;
+      expect(db['review-cycles'].length).toBe(2);
+      expect(db.reviews.some((r) => r.employeeId === 2)).toBeFalse();
+      expect(db.goals.some((g) => g.employeeId === 2)).toBeFalse();
+      expect(db.goals.some((g) => g.employeeId === 15)).toBeTrue();
     });
   });
 });

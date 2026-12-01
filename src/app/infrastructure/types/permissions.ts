@@ -21,7 +21,14 @@ export type Permissions =
    */
   | 'ViewCompensation'
   /** Record and approve salary changes, grant equity, and set pay bands and the share price. */
-  | 'ManageCompensation';
+  | 'ManageCompensation'
+  /**
+   * Write the manager's side of reviews, and see and set goals, for the people
+   * in your reporting line (everyone with OrgWideAccess).
+   */
+  | 'ReviewPerformance'
+  /** Start and close review cycles, and see every review and goal. */
+  | 'ManagePerformance';
 
 export const ALL_PERMISSION_NAMES: Permissions[] = [
   'ViewEmployees',
@@ -36,4 +43,6 @@ export const ALL_PERMISSION_NAMES: Permissions[] = [
   'OrgWideAccess',
   'ViewCompensation',
   'ManageCompensation',
+  'ReviewPerformance',
+  'ManagePerformance',
 ];
