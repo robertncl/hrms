@@ -41,7 +41,9 @@ export type Permissions =
    * company policies. Everyone files their own identity documents and
    * certificates without it.
    */
-  | 'ManageDocuments';
+  | 'ManageDocuments'
+  /** Write, open and close surveys, and read their full results (still only in groups of three or more). */
+  | 'ManageSurveys';
 
 export const ALL_PERMISSION_NAMES: Permissions[] = [
   'ViewEmployees',
@@ -61,4 +63,5 @@ export const ALL_PERMISSION_NAMES: Permissions[] = [
   'ManageJourneys',
   'ViewAuditLog',
   'ManageDocuments',
+  'ManageSurveys',
 ];

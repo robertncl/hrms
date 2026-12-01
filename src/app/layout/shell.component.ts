@@ -12,6 +12,7 @@ import { CompensationService } from '../services/compensation.service';
 import { PerformanceService } from '../services/performance.service';
 import { JourneyService } from '../services/journey.service';
 import { DocumentService } from '../services/document.service';
+import { SurveyService } from '../services/survey.service';
 import { EmployeeService } from '../services/employee.service';
 import { NotificationService } from '../services/notification.service';
 import { TimeOffRequestService } from '../services/time-off-request.service';
@@ -37,7 +38,7 @@ type NavItem = {
  */
 const NAV_ITEMS: NavItem[] = [
   { label: 'Home', link: '/dashboard', match: ['/dashboard'] },
-  { label: 'People', link: '/employees', match: ['/employees', '/work/projects', '/compensation', '/performance', '/journeys', '/documents', '/audit'] },
+  { label: 'People', link: '/employees', match: ['/employees', '/work/projects', '/compensation', '/performance', '/journeys', '/documents', '/surveys', '/audit'] },
   { label: 'Time off', link: '/work/time-off', match: ['/work/time-off'] },
   { label: 'Hiring', link: '/recruitment', match: ['/recruitment'], permission: 'ManageHiring' },
   { label: 'Learning', link: '/learning', match: ['/learning'] },
@@ -256,6 +257,7 @@ export class ShellComponent {
   private readonly runsJourneys = this.permissions.can('ManageJourneys');
   private readonly managesDocuments = this.permissions.can('ManageDocuments');
   private readonly documentService = inject(DocumentService);
+  private readonly surveyService = inject(SurveyService);
   private readonly compensationService = inject(CompensationService);
 
   /** Destinations this role can use; the rest are hidden, not greyed out. */
@@ -294,6 +296,7 @@ export class ShellComponent {
       journeys: this.journeyService.getJourneys(),
       tasks: this.journeyService.getTasks(),
       documents: this.documentService.getDocuments(),
+      surveys: this.surveyService.getSurveys(),
     }),
   );
 
@@ -314,6 +317,7 @@ export class ShellComponent {
           { reviews: data.reviews, cycles: data.cycles },
           { journeys: data.journeys, tasks: data.tasks },
           data.documents,
+          data.surveys,
           {
             canApprove: this.canApprove(),
             canHire: this.canHire(),

@@ -56,5 +56,6 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   journeys: 'Onboarding',
   'journey-tasks': 'Checklist task',
   documents: 'Document',
+  surveys: 'Survey',
   session: 'Sign-in',
 };

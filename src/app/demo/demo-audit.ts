@@ -8,7 +8,7 @@ type Person = { id: number; firstName: string; lastName: string };
 export const AUDIT_LIMIT = 2000;
 
 /** Never written to the log, whatever the record. */
-const SECRET_FIELDS = new Set(['password', 'content', 'token']);
+const SECRET_FIELDS = new Set(['password', 'content', 'token', 'respondents']);
 /** Worked out by the API rather than stored, or bookkeeping that would only add noise. */
 const NOISE_FIELDS = new Set(['id', 'isAvailable', 'stage', 'updatedAt', 'updatedBy', 'decidedAt', 'decidedBy', 'proposedAt', 'proposedBy', 'startedAt', 'startedBy', 'doneAt', 'doneBy']);
 const MAX_CHANGES = 15;
@@ -31,6 +31,7 @@ const NOUNS: Record<string, string> = {
   journeys: 'checklist',
   'journey-tasks': 'checklist task',
   documents: 'document',
+  surveys: 'survey',
 };
 
 /** A field's value as short text. */
@@ -73,6 +74,8 @@ function label(collection: string, row: Row | undefined): string | undefined {
     case 'projects':
     case 'review-cycles':
       return row['name'] ? `“${row['name']}”` : undefined;
+    case 'surveys':
+      return row['title'] ? `“${row['title']}”` : undefined;
     case 'pay-bands':
       return `${row['level']} ${row['position']} (${row['currency']})`;
     case 'share-prices':
@@ -138,6 +141,9 @@ export function describeChange(
   const status = changes.find((c) => c.field === 'status');
   if (status && (collection === 'time-off-requests' || collection === 'salary-changes')) {
     verb = status.to === 'Approved' ? 'Approved' : status.to === 'Rejected' ? 'Declined' : verb;
+  }
+  if (collection === 'surveys' && status) {
+    verb = status.to === 'Open' ? 'Opened' : status.to === 'Closed' ? 'Closed' : verb;
   }
   if (collection === 'journey-tasks' && !!before?.['doneAt'] !== !!after?.['doneAt']) {
     verb = after?.['doneAt'] ? 'Ticked off' : 'Unticked';

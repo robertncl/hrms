@@ -13,6 +13,7 @@ import { CompensationService } from '../services/compensation.service';
 import { PerformanceService } from '../services/performance.service';
 import { JourneyService } from '../services/journey.service';
 import { DocumentService } from '../services/document.service';
+import { SurveyService } from '../services/survey.service';
 import { AuthService } from '../services/auth.service';
 import { PermissionsService } from '../services/permissions.service';
 import { Employee } from '../infrastructure/types/employee';
@@ -338,6 +339,7 @@ export class DashboardComponent {
   private readonly runsJourneys = this.permissions.can('ManageJourneys');
   private readonly managesDocuments = this.permissions.can('ManageDocuments');
   private readonly documentService = inject(DocumentService);
+  private readonly surveyService = inject(SurveyService);
   private readonly compensationService = inject(CompensationService);
   canAddPeople = this.permissions.can('CreateEmployee');
   /** Approvers book for anyone; everyone else only for themselves. */
@@ -386,6 +388,7 @@ export class DashboardComponent {
           journeys: this.journeyService.getJourneys(),
           tasks: this.journeyService.getTasks(),
           documents: this.documentService.getDocuments(),
+          surveys: this.surveyService.getSurveys(),
         }),
       ),
     ),
@@ -436,6 +439,7 @@ export class DashboardComponent {
       { reviews: this.data()?.reviews ?? [], cycles: this.data()?.cycles ?? [] },
       { journeys: this.data()?.journeys ?? [], tasks: this.data()?.tasks ?? [] },
       this.data()?.documents ?? [],
+      this.data()?.surveys ?? [],
       this.viewer(),
     ),
   );

@@ -43,6 +43,7 @@ Each user type is a set of permissions (`ROLE_PERMISSIONS` in `src/app/demo/demo
 | Start onboarding and offboarding, and do HR's checklist tasks (`ManageJourneys`) | ✓ | | ✓ | | |
 | Read the audit log (`ViewAuditLog`) | ✓ | | | | |
 | File and remove anyone's documents, and publish policies (`ManageDocuments`) | ✓ | | | | |
+| Write, open and close surveys, and read results with comments at any time (`ManageSurveys`) | ✓ | | | | |
 
 Without `ApproveTimeOff`, people book time off only for themselves and can withdraw a request while it's still pending. Without `AssignTraining`, they see and update only their own training. Private details (phone and personal email) are shown only to HR and to the person themselves, and the API leaves them out of everyone else's responses.
 
@@ -87,6 +88,22 @@ People › Onboarding holds a checklist for everyone joining or leaving. Each ta
 Onboarding runs from sending the contract a fortnight before day one to the 90-day review; offboarding from confirming the last day in writing to final pay. Adding someone to People with a start date (as the Recruiter does when a hire is onboarded) starts their onboarding by itself. A journey finishes when its last task is ticked, and reopens if one is unticked. Only one of each kind can run for a person at a time.
 
 Home lists your tasks due within a week, or late, under a Tasks tab (whoever runs journeys sees HR's tasks there), and a profile shows the journey under way. The checklists come from the templates in `src/app/shared/functions/journeys.ts`.
+
+### Engagement surveys
+
+People › Surveys runs anonymous surveys. HR starts one from the quarterly pulse template and edits it as a draft. A survey has eight 1–5 agreement statements, the eNPS question ("How likely are you to recommend ACME as a place to work?", 0–10) and an optional comment, and can be for everyone or one department. Once HR opens it, it waits on the Home of everyone it's for until they answer, and closes on its closing day or when HR closes it.
+
+- **Anonymity:**
+  - Answers are stored without who gave them or when. The API keeps only the list of who has answered, so nobody answers twice and response rates can be counted, and it never returns that list.
+  - No route returns anyone's answers, only totals.
+  - Any group under 3 answers (the whole survey, or a department) is left out of the results.
+  - The audit log records that someone answered, never what they said.
+- **Results:**
+  - HR sees results at any time: response rate, eNPS (promoters, passives, detractors), the share agreeing with each statement, a department breakdown, and comments in random order.
+  - Once a survey closes, everyone it was for sees the same scores, without comments.
+- **Changes:** questions and audience can only change while a survey is a draft, so answers always match the questions they were given to. Surveys people have seen are kept, never deleted.
+
+The scoring is in `src/app/shared/functions/surveys.ts`.
 
 ### Documents
 
@@ -133,6 +150,7 @@ Dates are relative to today, so the demo always looks current.
 - **Projects:** four projects and two sub-projects, with their teams.
 - **Performance:** a closed mid-year check-in with everyone's reviews acknowledged, and an open year-end review. Charlotte hasn't written her self review yet; Liam Chen, Noah Kowalski and Amelia García have, so theirs wait on Olivia. Lucas Moreau's and Henry Silva's are shared, and Ava Patel and Mia Okafor have acknowledged theirs. 11 people have goals, some at risk.
 - **Onboarding:** Charlotte is six weeks in, with her mandatory training task overdue and her 90-day review ahead. Harper Nguyen's onboarding is finished. Elijah Schmidt leaves in just over two weeks, so Olivia's handover tasks are due this week.
+- **Surveys:** a closed Q3 pulse (14 answers), an open Q4 pulse that Olivia and Charlotte haven't answered yet, and a draft for Engineering. Delivery is the least happy team.
 - **Documents:** three company policies, two of them to acknowledge (the code of conduct is new, so most people still owe it). Everyone has an employment contract; Charlotte also has two payslips and a passport scan that expires in 24 days.
 - **Pay:** everyone has a hire salary and up to three yearly reviews on 1 April. Lucas Moreau and Mia Okafor (Lisbon) are paid below their bands and Benjamin Haddad above his. Two raises are waiting for HR: Olivia's for Liam Chen and Sophia's for Mia; Olivia's earlier one for Ethan Novak was declined.
 - **Equity:** 14 grants. Most long-serving people have options at the share price of the day they joined, and some have exercised part of them. Charlotte has RSUs and Harper Nguyen options that haven't reached their cliff, and Olivia has an RSU refresher. The share price has risen from $0.85 to $9.40 over five valuations.
@@ -147,6 +165,8 @@ Dates are relative to today, so the demo always looks current.
 - **As the Recruiter,** start offboarding for Mason Tanaka from People › Onboarding, or add a new hire with a start date and watch their onboarding appear.
 - **As the Team Lead,** tick off "Plan the handover" for Elijah from the Tasks tab on Home.
 - **As the Team Lead,** write and share Liam's review from People › Performance, and update his goals on the same page.
+- **As the Employee,** answer the Q4 pulse from Home, then open the closed Q3 pulse to see the company's scores.
+- **As the HR Administrator,** open the Q4 pulse to see results so far, or edit and open the Engineering draft.
 - **As the Employee,** open People › Documents: acknowledge the code of conduct, download a payslip, and upload a certificate. Try renaming a web page to `.pdf` and uploading it.
 - **As the HR Administrator,** open People › Audit log after trying the steps above: every approval, edit and refusal is there, with what changed. Try a wrong password first and it shows as a failed sign-in.
 - **As anyone,** open People › Org chart and search for "release": the chart narrows to Henry Silva and the two managers above him.
@@ -161,6 +181,7 @@ To point the app at a real API instead, set `demo: false` and `apiUrl` in `src/e
 - `POST /api/auth/login`, `POST /api/auth/logout` and `POST /api/auth/register`.
 - `GET /api/auth/session`, which returns the signed-in user and their current permissions. The app calls it at startup, so a role change takes effect without signing out, and an expired session sends you back to sign in.
 - `/courses` and `/enrollments` for learning, filterable by `courseId` and `employeeId`. The API derives each enrollment's `status` and `progress` from `completedModules`.
+- `/surveys` (drafts for `ManageSurveys` only), `POST /surveys/:id/responses` with `{ answers }`, and `GET /surveys/:id/results`, which returns totals only.
 - `/documents`, returning company policies to everyone and personal documents to the person and HR, without file contents. `GET /documents/:id/content` returns the file. `PATCH /documents/:id` with `{ acknowledge: true }` is the only change people make to a document.
 - `GET /audit-log?q=&entity=&action=&employeeId=&from=&to=&limit=&offset=`, newest first, returns `{ total, entries }` to `ViewAuditLog` only. It has no route that writes.
 - `/journeys` and `/journey-tasks`, returned only for the caller, the people below them, or everyone for `ManageJourneys`. `POST /journeys` creates the checklist; a task is ticked with `PATCH /journey-tasks/:id` and `{ done }`, which only its owner may do.
