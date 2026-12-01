@@ -33,7 +33,9 @@ export type Permissions =
    * Start and run onboarding and offboarding for anyone, and tick HR's tasks.
    * Managers and the person tick their own tasks without it.
    */
-  | 'ManageJourneys';
+  | 'ManageJourneys'
+  /** Read the audit log: every change, refusal and sign-in, by whom and when. */
+  | 'ViewAuditLog';
 
 export const ALL_PERMISSION_NAMES: Permissions[] = [
   'ViewEmployees',
@@ -51,4 +53,5 @@ export const ALL_PERMISSION_NAMES: Permissions[] = [
   'ReviewPerformance',
   'ManagePerformance',
   'ManageJourneys',
+  'ViewAuditLog',
 ];

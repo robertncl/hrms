@@ -27,7 +27,7 @@ describe('PeopleSectionsComponent', () => {
   };
 
   it('should add Compensation for people who can see others\' pay', () => {
-    expect(links('HR Administrator')).toEqual(['People /employees/list', 'Org chart /employees/org', 'Projects /work/projects', 'Performance /performance', 'Onboarding /journeys', 'Compensation /compensation']);
+    expect(links('HR Administrator')).toEqual(['People /employees/list', 'Org chart /employees/org', 'Projects /work/projects', 'Performance /performance', 'Onboarding /journeys', 'Compensation /compensation', 'Audit log /audit']);
     expect(links('Team Lead', 1)).toContain('Compensation /compensation');
   });
 

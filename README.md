@@ -41,6 +41,7 @@ Each user type is a set of permissions (`ROLE_PERMISSIONS` in `src/app/demo/demo
 | Write the manager's side of reviews, and set other people's goals (`ReviewPerformance`) | ✓ | ✓ | | | |
 | Start and close review cycles (`ManagePerformance`) | ✓ | | | | |
 | Start onboarding and offboarding, and do HR's checklist tasks (`ManageJourneys`) | ✓ | | ✓ | | |
+| Read the audit log (`ViewAuditLog`) | ✓ | | | | |
 
 Without `ApproveTimeOff`, people book time off only for themselves and can withdraw a request while it's still pending. Without `AssignTraining`, they see and update only their own training. Private details (phone and personal email) are shown only to HR and to the person themselves, and the API leaves them out of everyone else's responses.
 
@@ -86,6 +87,14 @@ Onboarding runs from sending the contract a fortnight before day one to the 90-d
 
 Home lists your tasks due within a week, or late, under a Tasks tab (whoever runs journeys sees HR's tasks there), and a profile shows the journey under way. The checklists come from the templates in `src/app/shared/functions/journeys.ts`.
 
+### Audit log
+
+The API writes an entry for every change it makes, every request it refuses with a `403`, and every sign-in, failed sign-in, sign-out and new account. Each entry records when it happened, who did it (name, email and role), what kind of record it touched and whose record it was, a one-line summary ("Approved time-off request for Liam Chen"), and for updates each field's value before and after.
+
+- **What it leaves out:** passwords and file contents are never recorded. Reviews log only the step they reached, not what anyone wrote. Reads and requests turned down as invalid aren't logged.
+- **Who can read it:** HR (`ViewAuditLog`) reads it at People › Audit log. They can search it, filter it by kind of record, action, person and date, see each change's fields, and export what's shown as CSV. A profile's **History** link opens the log on that person.
+- **Who can change it:** nobody. `GET /audit-log` is the only route, and it holds the latest 2,000 entries.
+
 ### Compensation and equity
 
 Compensation is a section under People (People · Projects · Compensation) for anyone with `ViewCompensation`; everyone else with a People record gets a **Your pay** section there instead, and a pay card on their own profile.
@@ -121,6 +130,7 @@ Dates are relative to today, so the demo always looks current.
 - **As the Recruiter,** start offboarding for Mason Tanaka from People › Onboarding, or add a new hire with a start date and watch their onboarding appear.
 - **As the Team Lead,** tick off "Plan the handover" for Elijah from the Tasks tab on Home.
 - **As the Team Lead,** write and share Liam's review from People › Performance, and update his goals on the same page.
+- **As the HR Administrator,** open People › Audit log after trying the steps above: every approval, edit and refusal is there, with what changed. Try a wrong password first and it shows as a failed sign-in.
 - **As anyone,** open People › Org chart and search for "release": the chart narrows to Henry Silva and the two managers above him.
 - **As the HR Administrator,** approve Olivia's raise for Liam from Home, filter Compensation to people below their band, grant Henry Silva options, record an exercise for Liam, or edit a pay band. Filter People by department, change someone's phone number, or remove a person.
 
@@ -133,6 +143,7 @@ To point the app at a real API instead, set `demo: false` and `apiUrl` in `src/e
 - `POST /api/auth/login`, `POST /api/auth/logout` and `POST /api/auth/register`.
 - `GET /api/auth/session`, which returns the signed-in user and their current permissions. The app calls it at startup, so a role change takes effect without signing out, and an expired session sends you back to sign in.
 - `/courses` and `/enrollments` for learning, filterable by `courseId` and `employeeId`. The API derives each enrollment's `status` and `progress` from `completedModules`.
+- `GET /audit-log?q=&entity=&action=&employeeId=&from=&to=&limit=&offset=`, newest first, returns `{ total, entries }` to `ViewAuditLog` only. It has no route that writes.
 - `/journeys` and `/journey-tasks`, returned only for the caller, the people below them, or everyone for `ManageJourneys`. `POST /journeys` creates the checklist; a task is ticked with `PATCH /journey-tasks/:id` and `{ done }`, which only its owner may do.
 - `/goals`, `/review-cycles` and `/reviews`. Goals and reviews come back only for the caller and the people they review, with drafts and unshared manager reviews left out. A review changes one step at a time through `PATCH /reviews/:id` with `{ self, submit }`, `{ manager, submit }` or `{ acknowledge: true }`; starting a cycle (`POST /review-cycles`) creates everyone's reviews.
 - `/salary-changes` and `/stock-grants`, filterable by `employeeId`, return only the records the caller may see. `/pay-bands` and `/share-prices` are readable by everyone signed in.

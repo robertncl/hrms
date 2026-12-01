@@ -22,6 +22,8 @@ import { cycleProblem, goalProblem, managerCanWrite, reviewPartProblem, reviewSt
 import { StoredReview } from './demo-performance';
 import { Journey, JourneyTask } from '../infrastructure/types/journey';
 import { journeyProblem, offsetDate, taskProblem, tasksFor } from '../shared/functions/journeys';
+import { AuditEntry } from '../infrastructure/types/audit';
+import { appendAudit, describeChange } from './demo-audit';
 import {
     DEMO_ACCOUNTS,
     DEMO_DOMAIN,
@@ -36,7 +38,7 @@ import {
 
 const STORAGE_KEY = 'acme-people-db';
 
-type Collection = Exclude<keyof DemoDatabase, 'users'>;
+type Collection = Exclude<keyof DemoDatabase, 'users' | 'audit-log'>;
 type Row = { id: number } & Record<string, unknown>;
 type Result = { status: number; body: unknown };
 
@@ -79,6 +81,7 @@ const ACTIONS: Record<Permissions, string> = {
     ReviewPerformance: "review other people's performance",
     ManagePerformance: 'run review cycles',
     ManageJourneys: 'run onboarding and offboarding',
+    ViewAuditLog: 'read the audit log',
 };
 const forbidden = (permission: Permissions): Result => fail(403, `Your role can't ${ACTIONS[permission]}.`);
 const outsideTeam = (): Result => fail(403, 'You can only do this for people who report to you.');
@@ -128,10 +131,18 @@ export class DemoBackend {
         let result: Result;
         if (first === 'api' && second === 'auth' && third && rest.length === 0) {
             result = this.auth(third, req);
+            this.auditAuth(third, req, result);
         } else if (first === 'leave-balances' && !second) {
             result = this.balances(req, url.searchParams);
+        } else if (first === 'audit-log' && !second) {
+            result = this.auditLog(req, url.searchParams);
         } else if (COLLECTIONS.includes(first as Collection) && !third) {
-            result = this.rest(first as Collection, second, req, url.searchParams);
+            const collection = first as Collection;
+            const rows = this.db[collection] as unknown as Row[];
+            const before = second === undefined ? undefined : rows.find(row => row.id === Number(second));
+            const snapshot = before ? structuredClone(before) : undefined;
+            result = this.rest(collection, second, req, url.searchParams);
+            this.auditRest(collection, req, snapshot, result);
         } else {
             return null;
         }
@@ -148,6 +159,92 @@ export class DemoBackend {
                     })),
             ),
         );
+    }
+
+    /** Writes one entry, stamped now and with who did it. */
+    private audit(account: Pick<DemoAccount, 'name' | 'email' | 'role'> | undefined, entry: Omit<AuditEntry, 'id' | 'at' | 'actor' | 'actorEmail' | 'actorRole'>) {
+        this.db['audit-log'] = appendAudit(this.db['audit-log'], {
+            at: new Date().toISOString(),
+            actor: account?.name ?? 'Unknown',
+            ...(account?.email ? { actorEmail: account.email } : {}),
+            ...(account?.role ? { actorRole: account.role } : {}),
+            ...entry,
+        });
+    }
+
+    /** Every change that went through, and every refusal; reads and invalid input aren't logged. */
+    private auditRest(collection: Collection, req: HttpRequest<unknown>, before: Row | undefined, result: Result) {
+        if (req.method === 'GET') return;
+        const account = this.signedIn(req);
+        if (!account) return;
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        if (result.status === 403) {
+            const employeeId = typeof before?.['employeeId'] === 'number' ? before['employeeId'] as number
+                : collection === 'employees' && before ? before.id
+                : typeof body['employeeId'] === 'number' ? body['employeeId'] as number : undefined;
+            this.audit(account, {
+                action: 'Refused', entity: collection, ...(before ? { entityId: before.id } : {}),
+                ...(employeeId !== undefined ? { employeeId } : {}),
+                summary: `Refused: ${(result.body as { message?: string })?.message ?? 'not allowed'}`,
+            });
+            return;
+        }
+        if (result.status >= 400) return;
+        const rows = this.db[collection] as unknown as Row[];
+        const createdId = (result.body as { id?: number } | undefined)?.id;
+        const after = req.method === 'DELETE' ? undefined
+            : rows.find(row => row.id === (req.method === 'POST' ? createdId : before?.id));
+        const entry = describeChange(collection, req.method, before, after, this.db.employees);
+        if (entry) this.audit(account, entry);
+    }
+
+    /** Sign-ins, failed sign-ins, sign-outs and new accounts. Passwords are never logged. */
+    private auditAuth(action: string, req: HttpRequest<unknown>, result: Result) {
+        if (action === 'login') {
+            const email = String((req.body as { email?: unknown })?.email ?? '').trim().toLowerCase().slice(0, 120);
+            if (result.status < 400) {
+                this.audit(this.account(email), { action: 'Signed in', entity: 'session', summary: 'Signed in' });
+            } else {
+                this.audit({ name: email || 'Unknown', email, role: '' as DemoAccount['role'] }, {
+                    action: 'Sign-in failed', entity: 'session', summary: `Failed sign-in for ${email || 'an empty address'}`,
+                });
+            }
+        } else if (action === 'logout' && result.status < 400) {
+            const account = this.signedIn(req);
+            if (account) this.audit(account, { action: 'Signed out', entity: 'session', summary: 'Signed out' });
+        } else if (action === 'register' && result.status < 400) {
+            const email = String((req.body as { email?: unknown })?.email ?? '').trim().toLowerCase();
+            this.audit(this.account(email), { action: 'Registered', entity: 'session', summary: `Registered ${email}` });
+        }
+    }
+
+    /**
+     * GET /audit-log?q=&entity=&action=&employeeId=&from=&to=&limit=&offset=
+     * Newest first, for whoever may read it. There is no way to change or
+     * remove an entry.
+     */
+    private auditLog(req: HttpRequest<unknown>, query: URLSearchParams): Result {
+        const account = this.signedIn(req);
+        if (!account) return fail(401, 'Your session has ended. Sign in again.');
+        if (req.method !== 'GET') return fail(405, 'The audit log is read-only.');
+        if (!permissionsFor(account.role).ViewAuditLog) return forbidden('ViewAuditLog');
+        const q = (query.get('q') ?? '').trim().toLowerCase();
+        const entity = query.get('entity');
+        const action = query.get('action');
+        const employeeId = query.get('employeeId');
+        const from = query.get('from');
+        const to = query.get('to');
+        const matching = this.db['audit-log'].filter(e =>
+            (!q || `${e.actor} ${e.actorEmail ?? ''} ${e.summary}`.toLowerCase().includes(q))
+            && (!entity || e.entity === entity)
+            && (!action || e.action === action)
+            && (!employeeId || e.employeeId === Number(employeeId))
+            && (!from || e.at.slice(0, 10) >= from)
+            && (!to || e.at.slice(0, 10) <= to));
+        const limit = Math.min(Math.max(Number(query.get('limit')) || 50, 1), 500);
+        const offset = Math.max(Number(query.get('offset')) || 0, 0);
+        const newestFirst = [...matching].reverse();
+        return ok({ total: matching.length, entries: newestFirst.slice(offset, offset + limit) });
     }
 
     /** Restores the original seed data. */
@@ -915,6 +1012,10 @@ function migrate(stored: Partial<DemoDatabase>): DemoDatabase {
         db['share-prices'] = seed['share-prices'];
         db['salary-changes'] = seed['salary-changes'].filter(c => employeeIds.has(c.employeeId));
         db['stock-grants'] = seed['stock-grants'].filter(g => employeeIds.has(g.employeeId));
+    }
+    // The audit log starts from the seed entries for data saved before it existed.
+    if (!Array.isArray(stored['audit-log'])) {
+        db['audit-log'] = seed['audit-log'];
     }
     // Onboarding and offboarding arrived after that.
     if (!Array.isArray(stored.journeys) || !Array.isArray(stored['journey-tasks'])) {
