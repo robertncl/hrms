@@ -19,6 +19,7 @@ import { AuditPage } from '../infrastructure/types/audit';
 import { DocumentRecord } from '../infrastructure/types/document';
 import { makePdf, toDataUrl } from '../shared/functions/documents';
 import { Survey, SurveyResults } from '../infrastructure/types/survey';
+import { BenefitElection, BenefitPlan, EnrollmentWindow, SpecialEnrollment } from '../infrastructure/types/benefits';
 
 describe('DemoBackend', () => {
   let http: HttpClient;
@@ -1697,6 +1698,113 @@ describe('DemoBackend', () => {
       }))!);
       expect((balances as HttpResponse<LeaveBalance[]>).body!.length).toBe(3);
       expect(performance.now() - started).toBeLessThan(200);
+    });
+  });
+
+  describe('benefits', () => {
+    const elections = (query = '') => request(http.get<BenefitElection[]>(`/benefit-elections${query}`));
+    const choose = (body: Record<string, unknown>) => request(http.post<BenefitElection>('/benefit-elections', body));
+    const message = async (promise: Promise<unknown>) => {
+      try {
+        await promise;
+        return 'allowed';
+      } catch (error) {
+        const { status, error: body } = error as HttpErrorResponse;
+        return `${status} ${body?.message ?? ''}`.trim();
+      }
+    };
+    const window = () => seed['enrollment-windows'].find((w) => w.opensAt <= daysFromToday(0) && daysFromToday(0) <= w.closesAt)!;
+    /** Closes every window, so only joiners and life events can choose. */
+    const closeWindows = () => {
+      const db = (backend as unknown as { db: typeof seed }).db;
+      db['enrollment-windows'] = db['enrollment-windows'].filter((w) => w.closesAt < daysFromToday(0));
+    };
+
+    it('should show everyone the plans and windows, and choices only to the person and HR', async () => {
+      expect((await request(http.get<BenefitPlan[]>('/benefit-plans'))).length).toBe(7);
+      expect((await request(http.get<EnrollmentWindow[]>('/enrollment-windows'))).length).toBe(2);
+      expect(new Set((await elections()).map((e) => e.employeeId)).size).toBe(seed.employees.length);
+      await signIn('employee@acme.com');
+      expect(new Set((await elections()).map((e) => e.employeeId))).toEqual(new Set([15]));
+      await signIn('lead@acme.com');
+      expect(await elections('?employeeId=2')).toEqual([]);
+      expect((await request(http.get<BenefitPlan[]>('/benefit-plans'))).length).toBe(7);
+    });
+
+    it("should take a person's choice in an open window, from the window's start date, whatever was sent", async () => {
+      await signIn('employee@acme.com');
+      const saved = await choose({
+        employeeId: 15, category: 'Dental', planId: 3, coverage: 'Me and partner',
+        dependants: [{ name: 'Alex Dubois', relationship: 'Partner', dateOfBirth: '1995-04-12' }],
+        effectiveFrom: '2000-01-01', reason: 'Because', submittedAt: '2000-01-01',
+      });
+      expect(saved).toEqual(jasmine.objectContaining({ effectiveFrom: window().effectiveFrom, reason: window().name, submittedAt: daysFromToday(0) }));
+    });
+
+    it('should refuse choices that make no sense', async () => {
+      await signIn('employee@acme.com');
+      expect(await message(choose({ employeeId: 15, category: 'Dental', planId: 3, coverage: 'Me and partner' })))
+        .toBe("422 “Me and partner” needs your partner's details.");
+      expect(await message(choose({ employeeId: 15, category: 'Pension', planId: 7, pensionPercent: 20 })))
+        .toBe('422 Choose a contribution from 3% to 10%.');
+      expect(await message(choose({ employeeId: 15, category: 'Dental', planId: 99, coverage: 'Just me' }))).toBe('422 Choose one of the plans on offer.');
+    });
+
+    it("should lock someone's benefits outside a window, until HR opens one after a life event", async () => {
+      closeWindows();
+      await signIn('employee@acme.com');
+      expect(await message(choose({ employeeId: 15, category: 'Vision', planId: 4, coverage: 'Just me' })))
+        .toContain("409 Your benefits can't change right now.");
+      await signIn('admin@acme.com');
+      const special = await request(http.post<SpecialEnrollment>('/special-enrollments', { employeeId: 15, reason: 'New baby or adoption', until: daysFromToday(20), grantedBy: 'Me' }));
+      expect(special.grantedBy).toBe('Alex Morgan');
+      await signIn('employee@acme.com');
+      const saved = await choose({ employeeId: 15, category: 'Vision', planId: 4, coverage: 'Just me' });
+      expect(saved.reason).toBe('New baby or adoption');
+      expect(saved.effectiveFrom > daysFromToday(0)).toBeTrue();
+    });
+
+    it("should not let anyone choose for someone else but HR, or edit a choice", async () => {
+      await signIn('lead@acme.com');
+      expect(await message(choose({ employeeId: 2, category: 'Dental' }))).toBe("403 Your role can't run benefits enrollment.");
+      await signIn('admin@acme.com');
+      const recorded = await choose({ employeeId: 2, category: 'Dental', effectiveFrom: daysFromToday(30) });
+      expect(recorded.planId).toBeUndefined();
+      expect(await message(request(http.patch(`/benefit-elections/${recorded.id}`, { planId: 3 })))).toBe('405 Make a new choice instead: earlier ones are kept as history.');
+    });
+
+    it('should check windows and life events', async () => {
+      expect(await message(request(http.post('/enrollment-windows', { ...window(), id: undefined })))).toBe('409 That overlaps another enrollment window.');
+      expect(await message(request(http.post('/enrollment-windows', { name: 'x', opensAt: daysFromToday(100), closesAt: daysFromToday(90), effectiveFrom: daysFromToday(120) }))))
+        .toBe("422 It can't close before it opens.");
+      expect(await message(request(http.post('/special-enrollments', { employeeId: 15, reason: 'New baby or adoption', until: daysFromToday(90) }))))
+        .toBe('422 A life-event window lasts up to 60 days.');
+      await signIn('employee@acme.com');
+      expect(await message(request(http.post('/special-enrollments', { employeeId: 15, reason: 'New baby or adoption', until: daysFromToday(9) }))))
+        .toBe("403 Your role can't run benefits enrollment.");
+    });
+
+    it("should log a choice without its dependants' details", async () => {
+      await signIn('employee@acme.com');
+      await choose({ employeeId: 15, category: 'Dental', planId: 3, coverage: 'Me and partner', dependants: [{ name: 'Alex Dubois', relationship: 'Partner', dateOfBirth: '1995-04-12' }] });
+      await signIn('admin@acme.com');
+      const entry = (await request(http.get<AuditPage>('/audit-log?limit=5'))).entries.find((e) => e.entity === 'benefit-elections')!;
+      expect(entry.summary).toBe('Added benefit choice (dental) for Charlotte Dubois');
+      expect(JSON.stringify(entry)).not.toContain('Alex Dubois');
+      expect(JSON.stringify(entry)).not.toContain('1995');
+    });
+
+    it("should remove someone's choices with them, and add benefits to older saved data", async () => {
+      await request(http.delete('/employees/2'));
+      expect(await elections('?employeeId=2')).toEqual([]);
+
+      const old = createDemoDatabase() as unknown as Record<string, unknown>;
+      for (const key of ['benefit-plans', 'enrollment-windows', 'benefit-elections', 'special-enrollments']) delete old[key];
+      localStorage.setItem('acme-people-db', JSON.stringify(old));
+      const migrated = TestBed.runInInjectionContext(() => new DemoBackend());
+      const db = (migrated as unknown as { db: typeof seed }).db;
+      expect(db['benefit-plans'].length).toBe(7);
+      expect(db['benefit-elections'].length).toBe(seed['benefit-elections'].length);
     });
   });
 });

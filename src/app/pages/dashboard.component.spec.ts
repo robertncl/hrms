@@ -22,6 +22,8 @@ import { PerformanceService } from '../services/performance.service';
 import { JourneyService } from '../services/journey.service';
 import { DocumentService } from '../services/document.service';
 import { SurveyService } from '../services/survey.service';
+import { BenefitsService } from '../services/benefits.service';
+import { BenefitElection, EnrollmentWindow } from '../infrastructure/types/benefits';
 import { Survey } from '../infrastructure/types/survey';
 import { DocumentRecord } from '../infrastructure/types/document';
 import { Journey, JourneyTask } from '../infrastructure/types/journey';
@@ -85,6 +87,9 @@ describe('DashboardComponent', () => {
   let documents: DocumentRecord[] = [];
   /** Empty unless a test needs surveys. */
   let surveys: Survey[] = [];
+  /** Empty unless a test needs benefits. */
+  let benefitWindows: EnrollmentWindow[] = [];
+  let benefitElections: BenefitElection[] = [];
   let getSalaryChanges: jasmine.Spy;
 
   beforeEach(async () => {
@@ -102,6 +107,8 @@ describe('DashboardComponent', () => {
     journeyTasks = [];
     documents = [];
     surveys = [];
+    benefitWindows = [];
+    benefitElections = [];
     getSalaryChanges = jasmine.createSpy('getSalaryChanges').and.callFake(() => of(salaryChanges));
     mockCandidateService = { getCandidates: jasmine.createSpy('getCandidates').and.returnValue(of(candidates)) };
     mockTimeOffRequestService = {
@@ -126,6 +133,7 @@ describe('DashboardComponent', () => {
         { provide: JourneyService, useValue: { getJourneys: () => of(journeys), getTasks: () => of(journeyTasks) } },
         { provide: DocumentService, useValue: { getDocuments: () => of(documents) } },
         { provide: SurveyService, useValue: { getSurveys: () => of(surveys) } },
+        { provide: BenefitsService, useValue: { getWindows: () => of(benefitWindows), getElections: () => of(benefitElections) } },
       ],
     }).compileComponents();
 
@@ -481,6 +489,30 @@ describe('DashboardComponent', () => {
     it('should not ask someone outside the directory', () => {
       render('Recruiter');
       expect(surveyRows()).toEqual([]);
+    });
+  });
+
+  describe('benefits', () => {
+    const benefitRows = () => Array.from(fixture.nativeElement.querySelectorAll('.row-item') as NodeListOf<HTMLElement>)
+      .map((r) => r.textContent!.replace(/\s+/g, ' ').trim()).filter((t) => t.includes('Benefits ·'));
+
+    it('should remind people during an open window until they have made a choice in it', () => {
+      benefitWindows = [{ id: 2, name: '2027 open enrollment', opensAt: daysFromToday(-3), closesAt: daysFromToday(2), effectiveFrom: daysFromToday(20) }];
+      render('Employee', 1);
+      expect(benefitRows()[0]).toContain('Benefits · 2027 open enrollment');
+      expect(benefitRows()[0]).toContain('Closes in 2 days');
+
+      benefitElections = [{ id: 1, employeeId: 1, category: 'Dental', effectiveFrom: daysFromToday(20), submittedAt: daysFromToday(0), reason: '2027 open enrollment' }];
+      render('Employee', 1);
+      expect(benefitRows()).toEqual([]);
+    });
+
+    it('should ask a new joiner with nothing chosen to choose in their first month', () => {
+      employees[0] = { ...employees[0], startDate: daysFromToday(-10) };
+      render('Employee', 1);
+      expect(benefitRows()[0]).toContain('Benefits · choose yours');
+      expect(benefitRows()[0]).toContain('20 days left');
+      employees[0] = { ...employees[0], startDate: undefined };
     });
   });
 });
