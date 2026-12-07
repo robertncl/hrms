@@ -50,6 +50,13 @@ export const routes: Routes = [
         },
       },
       {
+        path: 'benefits',
+        title: 'Benefits',
+        loadComponent: () => {
+          return import('./pages/benefits/benefits.component').then((m) => m.BenefitsComponent);
+        },
+      },
+      {
         path: 'surveys',
         loadChildren: () => {
           return import('./pages/surveys/surveys.routes').then((m) => m.routes);

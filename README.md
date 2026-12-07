@@ -44,6 +44,7 @@ Each user type is a set of permissions (`ROLE_PERMISSIONS` in `src/app/demo/demo
 | Read the audit log (`ViewAuditLog`) | ✓ | | | | |
 | File and remove anyone's documents, and publish policies (`ManageDocuments`) | ✓ | | | | |
 | Write, open and close surveys, and read results with comments at any time (`ManageSurveys`) | ✓ | | | | |
+| Run benefits enrollment, and see and record anyone's benefits and dependants (`ManageBenefits`) | ✓ | | | | |
 
 Without `ApproveTimeOff`, people book time off only for themselves and can withdraw a request while it's still pending. Without `AssignTraining`, they see and update only their own training. Private details (phone and personal email) are shown only to HR and to the person themselves, and the API leaves them out of everyone else's responses.
 
@@ -88,6 +89,23 @@ People › Onboarding holds a checklist for everyone joining or leaving. Each ta
 Onboarding runs from sending the contract a fortnight before day one to the 90-day review; offboarding from confirming the last day in writing to final pay. Adding someone to People with a start date (as the Recruiter does when a hire is onboarded) starts their onboarding by itself. A journey finishes when its last task is ticked, and reopens if one is unticked. Only one of each kind can run for a person at a time.
 
 Home lists your tasks due within a week, or late, under a Tasks tab (whoever runs journeys sees HR's tasks there), and a profile shows the journey under way. The checklists come from the templates in `src/app/shared/functions/journeys.ts`.
+
+### Benefits
+
+People › Benefits is where people choose their health, dental, vision, life cover and pension.
+
+- **Plans:** each plan is priced per coverage (just me, me and partner, me and children, family) in the person's pay currency, split into what they pay from salary and what ACME adds. Pension is a share of salary: people put in 3–10% and ACME matches up to 5%. The page totals what the person pays a month and what ACME adds.
+- **When people can choose:**
+  - during an open enrollment window HR sets, with changes taking effect on the window's date;
+  - in their first 30 days after joining;
+  - in a window HR opens after a life event (a new baby, marriage, separation, lost cover), for up to 60 days.
+
+  The last two take effect from the next month. Outside those, choices are locked; HR can still record a change for anyone.
+- **Choices are history:** a change is a new choice from its own date, never an edit, so a choice for next year shows as "From 1 January" beside today's. Coverage has to match the dependants listed (a partner, at least one child under 26, or both), and the API checks it.
+- **Privacy:** only the person and HR (`ManageBenefits`) see their choices and dependants. The audit log records each choice, never the dependants' details.
+- **Reminders:** during an open window, everyone who hasn't made a choice in it gets a reminder on Home, as does a new joiner with nothing chosen.
+
+The rules are in `src/app/shared/functions/benefits.ts`.
 
 ### Engagement surveys
 
@@ -150,6 +168,7 @@ Dates are relative to today, so the demo always looks current.
 - **Projects:** four projects and two sub-projects, with their teams.
 - **Performance:** a closed mid-year check-in with everyone's reviews acknowledged, and an open year-end review. Charlotte hasn't written her self review yet; Liam Chen, Noah Kowalski and Amelia García have, so theirs wait on Olivia. Lucas Moreau's and Henry Silva's are shared, and Ava Patel and Mia Okafor have acknowledged theirs. 11 people have goals, some at risk.
 - **Onboarding:** Charlotte is six weeks in, with her mandatory training task overdue and her 90-day review ahead. Harper Nguyen's onboarding is finished. Elijah Schmidt leaves in just over two weeks, so Olivia's handover tasks are due this week.
+- **Benefits:** seven plans and next year's open enrollment, open now. Everyone has last year's choices; Olivia covers her family, and Liam and Benjamin cover a partner or child. Four people have already chosen for next year. Charlotte hasn't chosen dental or vision.
 - **Surveys:** a closed Q3 pulse (14 answers), an open Q4 pulse that Olivia and Charlotte haven't answered yet, and a draft for Engineering. Delivery is the least happy team.
 - **Documents:** three company policies, two of them to acknowledge (the code of conduct is new, so most people still owe it). Everyone has an employment contract; Charlotte also has two payslips and a passport scan that expires in 24 days.
 - **Pay:** everyone has a hire salary and up to three yearly reviews on 1 April. Lucas Moreau and Mia Okafor (Lisbon) are paid below their bands and Benjamin Haddad above his. Two raises are waiting for HR: Olivia's for Liam Chen and Sophia's for Mia; Olivia's earlier one for Ethan Novak was declined.
@@ -165,6 +184,8 @@ Dates are relative to today, so the demo always looks current.
 - **As the Recruiter,** start offboarding for Mason Tanaka from People › Onboarding, or add a new hire with a start date and watch their onboarding appear.
 - **As the Team Lead,** tick off "Plan the handover" for Elijah from the Tasks tab on Home.
 - **As the Team Lead,** write and share Liam's review from People › Performance, and update his goals on the same page.
+- **As the Employee,** open People › Benefits and add dental for Charlotte and a partner: it asks for the partner's details first, then shows the cost from 1 January.
+- **As the HR Administrator,** open Olivia's benefits and open a life-event window for her.
 - **As the Employee,** answer the Q4 pulse from Home, then open the closed Q3 pulse to see the company's scores.
 - **As the HR Administrator,** open the Q4 pulse to see results so far, or edit and open the Engineering draft.
 - **As the Employee,** open People › Documents: acknowledge the code of conduct, download a payslip, and upload a certificate. Try renaming a web page to `.pdf` and uploading it.
@@ -181,6 +202,7 @@ To point the app at a real API instead, set `demo: false` and `apiUrl` in `src/e
 - `POST /api/auth/login`, `POST /api/auth/logout` and `POST /api/auth/register`.
 - `GET /api/auth/session`, which returns the signed-in user and their current permissions. The app calls it at startup, so a role change takes effect without signing out, and an expired session sends you back to sign in.
 - `/courses` and `/enrollments` for learning, filterable by `courseId` and `employeeId`. The API derives each enrollment's `status` and `progress` from `completedModules`.
+- `/benefit-plans` and `/enrollment-windows` (everyone reads; `ManageBenefits` writes), and `/benefit-elections` and `/special-enrollments`, returned only to the person and HR. A choice is `POST /benefit-elections`; the API sets its start date and reason from whichever window is open.
 - `/surveys` (drafts for `ManageSurveys` only), `POST /surveys/:id/responses` with `{ answers }`, and `GET /surveys/:id/results`, which returns totals only.
 - `/documents`, returning company policies to everyone and personal documents to the person and HR, without file contents. `GET /documents/:id/content` returns the file. `PATCH /documents/:id` with `{ acknowledge: true }` is the only change people make to a document.
 - `GET /audit-log?q=&entity=&action=&employeeId=&from=&to=&limit=&offset=`, newest first, returns `{ total, entries }` to `ViewAuditLog` only. It has no route that writes.

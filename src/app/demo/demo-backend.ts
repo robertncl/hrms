@@ -28,6 +28,10 @@ import { DocumentCategory, MAX_TOTAL_DOCUMENT_BYTES, SELF_SERVICE_CATEGORIES } f
 import { documentProblem, formatBytes, safeFileName } from '../shared/functions/documents';
 import { StoredDocument } from './demo-documents';
 import { StoredSurvey } from './demo-surveys';
+import { BenefitElection, EnrollmentWindow, LIFE_EVENTS, SpecialEnrollment } from '../infrastructure/types/benefits';
+import { changeWindow, electionProblem, windowProblem } from '../shared/functions/benefits';
+import { currencyFor } from '../shared/functions/pay';
+import { firstOfNextMonth, isIsoDate, toIsoDate } from '../shared/functions/dates';
 import { Survey } from '../infrastructure/types/survey';
 import { answersProblem, effectiveStatus, inAudience, shuffled, surveyProblem, surveyResults } from '../shared/functions/surveys';
 import {
@@ -55,6 +59,7 @@ const COLLECTIONS: Collection[] = [
     'journeys', 'journey-tasks',
     'documents',
     'surveys',
+    'benefit-plans', 'enrollment-windows', 'benefit-elections', 'special-enrollments',
 ];
 
 /** Collections of one person's pay: each row is seen only by them and whoever may see their pay. */
@@ -92,6 +97,7 @@ const ACTIONS: Record<Permissions, string> = {
     ViewAuditLog: 'read the audit log',
     ManageDocuments: "file other people's documents",
     ManageSurveys: 'run surveys',
+    ManageBenefits: 'run benefits enrollment',
 };
 const forbidden = (permission: Permissions): Result => fail(403, `Your role can't ${ACTIONS[permission]}.`);
 const outsideTeam = (): Result => fail(403, 'You can only do this for people who report to you.');
@@ -432,6 +438,20 @@ export class DemoBackend {
             case 'surveys':
                 // Reads are filtered row by row (see seesSurvey); answering has its own route.
                 return method === 'GET' ? null : need('ManageSurveys');
+            case 'benefit-plans':
+            case 'enrollment-windows':
+                // Everyone can see what is on offer and when they can choose.
+                return method === 'GET' ? null : need('ManageBenefits');
+            case 'special-enrollments':
+                // Reads are filtered row by row: your own, or everyone's for HR.
+                return method === 'GET' ? null : need('ManageBenefits');
+            case 'benefit-elections':
+                if (method === 'GET') return null;
+                // Choices are history: a change is a new choice, never an edit.
+                if (method === 'PATCH' || method === 'PUT') return fail(405, 'Make a new choice instead: earlier ones are kept as history.');
+                if (method === 'DELETE') return need('ManageBenefits');
+                // POST: your own choices (when your window is open, see validateElection), or anyone's for HR.
+                return own(body['employeeId']) ? null : need('ManageBenefits');
             case 'journey-tasks':
                 if (method === 'GET') return null;
                 if (method === 'PUT') return fail(405, 'Change a task with PATCH.');
@@ -466,6 +486,9 @@ export class DemoBackend {
         if (JOURNEY_RECORDS.includes(collection)) return this.seesJourney(account, row['employeeId']);
         if (collection === 'documents') return this.seesDocument(account, row);
         if (collection === 'surveys') return this.seesSurvey(account, row as unknown as StoredSurvey);
+        if (collection === 'benefit-elections' || collection === 'special-enrollments') {
+            return row['employeeId'] === account.employeeId || permissionsFor(account.role).ManageBenefits;
+        }
         return true;
     }
 
@@ -691,6 +714,7 @@ export class DemoBackend {
                             : {}),
                         ...(collection === 'documents' ? this.documentStamp(account, body) : {}),
                         ...(collection === 'surveys' ? { status: 'Draft', createdBy: account.name, respondents: [], openedAt: undefined, closedAt: undefined } : {}),
+                        ...(collection === 'special-enrollments' ? { grantedBy: account.name, grantedAt: daysFromToday(0) } : {}),
                         id: nextId(rows),
                     } as Row;
                     for (const key of Object.keys(created)) {
@@ -700,7 +724,8 @@ export class DemoBackend {
                     const rejection = this.validateCreate(collection, body) ?? this.validatePay(collection, created)
                         ?? this.validatePerformance(collection, created) ?? this.validateJourney(collection, created)
                         ?? this.validateDocument(collection, created)
-                        ?? this.validateSurvey(created);
+                        ?? this.validateSurvey(created)
+                        ?? this.validateBenefits(collection, created, account);
                     if (rejection) {
                         return rejection;
                     }
@@ -898,6 +923,57 @@ export class DemoBackend {
             return fail(413, `Document storage is full (${formatBytes(MAX_TOTAL_DOCUMENT_BYTES)} in this demo). Remove a document first.`);
         }
         return null;
+    }
+
+    /**
+     * Benefits rules, checked on the record as it would be saved. A person's
+     * own choice needs an open window (yearly, new joiner or life event) and
+     * takes the window's start date, whatever was sent; HR can record one at
+     * any time, from a date it picks.
+     */
+    private validateBenefits(collection: Collection, row: Row, account: DemoAccount): Result | null {
+        const today = daysFromToday(0);
+        const person = (id: unknown) => this.db.employees.find(e => e.id === id);
+        if (collection === 'enrollment-windows') {
+            const problem = windowProblem(row);
+            if (problem) return fail(422, problem);
+            const window = row as unknown as EnrollmentWindow;
+            const overlaps = this.db['enrollment-windows'].some(w => w.opensAt <= window.closesAt && window.opensAt <= w.closesAt);
+            return overlaps ? fail(409, 'That overlaps another enrollment window.') : null;
+        }
+        if (collection === 'special-enrollments') {
+            const special = row as unknown as SpecialEnrollment;
+            if (!person(special.employeeId)) return fail(400, 'Unknown employee');
+            if (!LIFE_EVENTS.includes(special.reason)) return fail(422, 'Choose the life event.');
+            if (!isIsoDate(special.until) || special.until < today) return fail(422, 'Pick a closing day that is still to come.');
+            const limit = new Date(`${today}T00:00:00`);
+            limit.setDate(limit.getDate() + 60);
+            if (special.until > toIsoDate(limit)) {
+                return fail(422, 'A life-event window lasts up to 60 days.');
+            }
+            return null;
+        }
+        if (collection !== 'benefit-elections') return null;
+        const election = row as unknown as BenefitElection;
+        const employee = person(election.employeeId);
+        if (!employee) return fail(400, 'Unknown employee');
+        const isHR = permissionsFor(account.role).ManageBenefits;
+        const window = changeWindow(employee, this.db['enrollment-windows'], this.db['special-enrollments'], today);
+        if (!isHR || election.employeeId === account.employeeId) {
+            if (!window.open) {
+                return fail(409, `Your benefits can't change right now. ${window.nextOpens ? `The next enrollment window opens on ${window.nextOpens}, or ask` : 'Ask'} HR after a life event such as a new baby.`);
+            }
+            election.effectiveFrom = window.effectiveFrom;
+            election.reason = window.reason;
+        } else {
+            election.effectiveFrom = isIsoDate(election.effectiveFrom) ? election.effectiveFrom : window.open ? window.effectiveFrom : firstOfNextMonth(today);
+            election.reason = window.open ? window.reason : `Recorded by ${account.name}`;
+        }
+        election.submittedAt = today;
+        const plan = this.db['benefit-plans'].find(p => p.id === election.planId);
+        if (election.planId !== undefined && election.planId !== null && !plan) return fail(422, 'Choose one of the plans on offer.');
+        const problem = electionProblem(election, plan, currencyFor(employee.location), today);
+        return problem ? fail(422, problem) : null;
     }
 
     private validateSurvey(row: Row): Result | null {
@@ -1212,6 +1288,8 @@ export class DemoBackend {
         this.db.reviews = this.db.reviews.filter(r => r.employeeId !== employeeId);
         this.db.journeys = this.db.journeys.filter(j => j.employeeId !== employeeId);
         this.db['journey-tasks'] = this.db['journey-tasks'].filter(t => t.employeeId !== employeeId);
+        this.db['benefit-elections'] = this.db['benefit-elections'].filter(e => e.employeeId !== employeeId);
+        this.db['special-enrollments'] = this.db['special-enrollments'].filter(s => s.employeeId !== employeeId);
         this.db.documents = this.db.documents.filter(d => d.employeeId !== employeeId);
         for (const project of this.db.projects) {
             project.employees = project.employees.filter(id => id !== employeeId);
@@ -1271,6 +1349,15 @@ function migrate(stored: Partial<DemoDatabase>): DemoDatabase {
         db['share-prices'] = seed['share-prices'];
         db['salary-changes'] = seed['salary-changes'].filter(c => employeeIds.has(c.employeeId));
         db['stock-grants'] = seed['stock-grants'].filter(g => employeeIds.has(g.employeeId));
+    }
+    // Benefits arrived after surveys.
+    if (!Array.isArray(stored['benefit-plans']) || !Array.isArray(stored['benefit-elections'])
+        || !Array.isArray(stored['enrollment-windows']) || !Array.isArray(stored['special-enrollments'])) {
+        const employeeIds = new Set(db.employees.map(e => e.id));
+        db['benefit-plans'] = seed['benefit-plans'];
+        db['enrollment-windows'] = seed['enrollment-windows'];
+        db['benefit-elections'] = seed['benefit-elections'].filter(e => employeeIds.has(e.employeeId));
+        db['special-enrollments'] = [];
     }
     // Surveys arrived after documents.
     if (!Array.isArray(stored.surveys) || !Array.isArray(stored['survey-responses'])) {
@@ -1366,6 +1453,10 @@ function defaultsFor(collection: Collection): Record<string, unknown> {
         case 'journey-tasks':
         case 'documents':
         case 'surveys':
+        case 'benefit-plans':
+        case 'enrollment-windows':
+        case 'benefit-elections':
+        case 'special-enrollments':
             return {};
     }
 }

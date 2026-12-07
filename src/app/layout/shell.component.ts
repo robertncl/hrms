@@ -13,6 +13,7 @@ import { PerformanceService } from '../services/performance.service';
 import { JourneyService } from '../services/journey.service';
 import { DocumentService } from '../services/document.service';
 import { SurveyService } from '../services/survey.service';
+import { BenefitsService } from '../services/benefits.service';
 import { EmployeeService } from '../services/employee.service';
 import { NotificationService } from '../services/notification.service';
 import { TimeOffRequestService } from '../services/time-off-request.service';
@@ -38,7 +39,7 @@ type NavItem = {
  */
 const NAV_ITEMS: NavItem[] = [
   { label: 'Home', link: '/dashboard', match: ['/dashboard'] },
-  { label: 'People', link: '/employees', match: ['/employees', '/work/projects', '/compensation', '/performance', '/journeys', '/documents', '/surveys', '/audit'] },
+  { label: 'People', link: '/employees', match: ['/employees', '/work/projects', '/compensation', '/performance', '/journeys', '/documents', '/surveys', '/benefits', '/audit'] },
   { label: 'Time off', link: '/work/time-off', match: ['/work/time-off'] },
   { label: 'Hiring', link: '/recruitment', match: ['/recruitment'], permission: 'ManageHiring' },
   { label: 'Learning', link: '/learning', match: ['/learning'] },
@@ -258,6 +259,7 @@ export class ShellComponent {
   private readonly managesDocuments = this.permissions.can('ManageDocuments');
   private readonly documentService = inject(DocumentService);
   private readonly surveyService = inject(SurveyService);
+  private readonly benefitsService = inject(BenefitsService);
   private readonly compensationService = inject(CompensationService);
 
   /** Destinations this role can use; the rest are hidden, not greyed out. */
@@ -297,6 +299,9 @@ export class ShellComponent {
       tasks: this.journeyService.getTasks(),
       documents: this.documentService.getDocuments(),
       surveys: this.surveyService.getSurveys(),
+      enrollmentWindows: this.benefitsService.getWindows(),
+      // Your own choices: HR gets everyone's, which the queue filters to theirs.
+      benefitElections: this.benefitsService.getElections(this.user()?.employeeId),
     }),
   );
 
@@ -318,6 +323,7 @@ export class ShellComponent {
           { journeys: data.journeys, tasks: data.tasks },
           data.documents,
           data.surveys,
+          { windows: data.enrollmentWindows, elections: data.benefitElections },
           {
             canApprove: this.canApprove(),
             canHire: this.canHire(),

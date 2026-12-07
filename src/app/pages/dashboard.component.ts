@@ -14,6 +14,7 @@ import { PerformanceService } from '../services/performance.service';
 import { JourneyService } from '../services/journey.service';
 import { DocumentService } from '../services/document.service';
 import { SurveyService } from '../services/survey.service';
+import { BenefitsService } from '../services/benefits.service';
 import { AuthService } from '../services/auth.service';
 import { PermissionsService } from '../services/permissions.service';
 import { Employee } from '../infrastructure/types/employee';
@@ -340,6 +341,7 @@ export class DashboardComponent {
   private readonly managesDocuments = this.permissions.can('ManageDocuments');
   private readonly documentService = inject(DocumentService);
   private readonly surveyService = inject(SurveyService);
+  private readonly benefitsService = inject(BenefitsService);
   private readonly compensationService = inject(CompensationService);
   canAddPeople = this.permissions.can('CreateEmployee');
   /** Approvers book for anyone; everyone else only for themselves. */
@@ -389,6 +391,9 @@ export class DashboardComponent {
           tasks: this.journeyService.getTasks(),
           documents: this.documentService.getDocuments(),
           surveys: this.surveyService.getSurveys(),
+          enrollmentWindows: this.benefitsService.getWindows(),
+          // Your own choices: HR gets everyone's, which the queue filters to theirs.
+          benefitElections: this.benefitsService.getElections(this.user()?.employeeId),
         }),
       ),
     ),
@@ -440,6 +445,7 @@ export class DashboardComponent {
       { journeys: this.data()?.journeys ?? [], tasks: this.data()?.tasks ?? [] },
       this.data()?.documents ?? [],
       this.data()?.surveys ?? [],
+      { windows: this.data()?.enrollmentWindows ?? [], elections: this.data()?.benefitElections ?? [] },
       this.viewer(),
     ),
   );

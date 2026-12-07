@@ -8,7 +8,7 @@ type Person = { id: number; firstName: string; lastName: string };
 export const AUDIT_LIMIT = 2000;
 
 /** Never written to the log, whatever the record. */
-const SECRET_FIELDS = new Set(['password', 'content', 'token', 'respondents']);
+const SECRET_FIELDS = new Set(['password', 'content', 'token', 'respondents', 'dependants']);
 /** Worked out by the API rather than stored, or bookkeeping that would only add noise. */
 const NOISE_FIELDS = new Set(['id', 'isAvailable', 'stage', 'updatedAt', 'updatedBy', 'decidedAt', 'decidedBy', 'proposedAt', 'proposedBy', 'startedAt', 'startedBy', 'doneAt', 'doneBy']);
 const MAX_CHANGES = 15;
@@ -32,6 +32,10 @@ const NOUNS: Record<string, string> = {
   'journey-tasks': 'checklist task',
   documents: 'document',
   surveys: 'survey',
+  'benefit-plans': 'benefit plan',
+  'enrollment-windows': 'enrollment window',
+  'benefit-elections': 'benefit choice',
+  'special-enrollments': 'life-event window',
 };
 
 /** A field's value as short text. */
@@ -76,6 +80,11 @@ function label(collection: string, row: Row | undefined): string | undefined {
       return row['name'] ? `“${row['name']}”` : undefined;
     case 'surveys':
       return row['title'] ? `“${row['title']}”` : undefined;
+    case 'benefit-plans':
+    case 'enrollment-windows':
+      return row['name'] ? `“${row['name']}”` : undefined;
+    case 'benefit-elections':
+      return typeof row['category'] === 'string' ? `(${(row['category'] as string).toLowerCase()})` : undefined;
     case 'pay-bands':
       return `${row['level']} ${row['position']} (${row['currency']})`;
     case 'share-prices':

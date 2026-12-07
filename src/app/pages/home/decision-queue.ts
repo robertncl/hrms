@@ -20,6 +20,7 @@ import { canDoTask } from 'src/app/pages/journeys/journeys';
 import { DocumentRecord } from 'src/app/infrastructure/types/document';
 import { daysToExpiry, hasAcknowledged } from 'src/app/shared/functions/documents';
 import { Survey } from 'src/app/infrastructure/types/survey';
+import { BenefitElection, EnrollmentWindow, JOINER_DAYS } from 'src/app/infrastructure/types/benefits';
 import { formatChange, formatMoney, percentChange, previousSalary } from 'src/app/shared/functions/pay';
 
 export type QueueKind = 'all' | 'timeoff' | 'hiring' | 'training' | 'pay' | 'reviews' | 'tasks';
@@ -365,6 +366,40 @@ function documentItems(documents: DocumentRecord[], employees: Employee[], viewe
   return items;
 }
 
+/** Benefits the viewer can choose now: an open enrollment window, or their first month. */
+export type QueueBenefits = { windows: EnrollmentWindow[]; elections: BenefitElection[] };
+
+function benefitItems({ windows, elections }: QueueBenefits, employees: Employee[], viewer: QueueViewer, today: Date): QueueItem[] {
+  if (viewer.employeeId === undefined) return [];
+  const todayMs = midnight(today).getTime();
+  const iso = (ms: number) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const todayIso = iso(todayMs);
+  const own = elections.filter((e) => e.employeeId === viewer.employeeId);
+  const window = windows.find((w) => w.opensAt <= todayIso && todayIso <= w.closesAt);
+  if (window) {
+    // Once they've made any choice in this window, they've been through it.
+    if (own.some((e) => e.reason === window.name)) return [];
+    const days = Math.round((parseDay(window.closesAt) - todayMs) / DAY_MS);
+    return [{
+      id: `benefits-${window.id}`, kind: 'tasks', name: 'ACME', what: `Benefits · ${window.name}`,
+      note: `Review your benefits for ${formatRange(window.effectiveFrom, window.effectiveFrom)} on. Closes ${formatRange(window.closesAt, window.closesAt)}; if you do nothing, your current choices carry on.`,
+      ...(days <= 3 ? { tag: days <= 0 ? 'Closes today' : `Closes in ${days} ${days === 1 ? 'day' : 'days'}`, tone: 'warning' as const } : {}),
+      urgent: false, primary: 'Review', secondary: 'Open', link: ['/benefits'],
+    }];
+  }
+  const me = employees.find((e) => e.id === viewer.employeeId);
+  if (!me?.startDate || own.length) return [];
+  const until = parseDay(me.startDate) + JOINER_DAYS * DAY_MS;
+  if (todayMs < parseDay(me.startDate) || todayMs > until) return [];
+  const left = Math.round((until - todayMs) / DAY_MS);
+  return [{
+    id: 'benefits-joiner', kind: 'tasks', name: 'ACME', what: 'Benefits · choose yours',
+    note: `New joiners choose their benefits in their first ${JOINER_DAYS} days. ${left} ${left === 1 ? 'day' : 'days'} left.`,
+    tag: `${left} ${left === 1 ? 'day' : 'days'} left`, tone: left <= 7 ? 'warning' : undefined, urgent: left <= 7,
+    primary: 'Choose', secondary: 'Open', link: ['/benefits'],
+  }];
+}
+
 /** Open surveys the viewer hasn't answered yet (the API only lists the ones meant for them). */
 function surveyItems(surveys: Survey[], viewer: QueueViewer, today: Date): QueueItem[] {
   if (viewer.employeeId === undefined) return [];
@@ -401,6 +436,7 @@ export function buildDecisionQueue(
   journeys: QueueJourneys = { journeys: [], tasks: [] },
   documents: DocumentRecord[] = [],
   surveys: Survey[] = [],
+  benefits: QueueBenefits = { windows: [], elections: [] },
   viewer: QueueViewer = EVERYTHING,
   today = new Date(),
 ): QueueItem[] {
@@ -424,6 +460,7 @@ export function buildDecisionQueue(
     ...taskItems(journeys, employees, viewer, today),
     ...documentItems(documents, employees, viewer, today),
     ...surveyItems(surveys, viewer, today),
+    ...benefitItems(benefits, employees, viewer, today),
   ];
   return items.sort((a, b) => Number(b.urgent) - Number(a.urgent));
 }

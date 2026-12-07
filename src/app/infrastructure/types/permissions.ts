@@ -43,7 +43,12 @@ export type Permissions =
    */
   | 'ManageDocuments'
   /** Write, open and close surveys, and read their full results (still only in groups of three or more). */
-  | 'ManageSurveys';
+  | 'ManageSurveys'
+  /**
+   * Run benefits enrollment: open windows, grant a life-event window, and
+   * see and record anyone's choices and dependants.
+   */
+  | 'ManageBenefits';
 
 export const ALL_PERMISSION_NAMES: Permissions[] = [
   'ViewEmployees',
@@ -64,4 +69,5 @@ export const ALL_PERMISSION_NAMES: Permissions[] = [
   'ViewAuditLog',
   'ManageDocuments',
   'ManageSurveys',
+  'ManageBenefits',
 ];
