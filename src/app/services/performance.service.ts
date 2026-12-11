@@ -1,4 +1,5 @@
 import { HttpClient } from '@angular/common/http';
+import { queryParams } from '../shared/functions/query-params';
 import { Injectable, inject } from '@angular/core';
 import { Goal, Review, ReviewCycle, ReviewPart } from '../infrastructure/types/performance';
 
@@ -44,8 +45,7 @@ export class PerformanceService {
   }
 
   getReviews(query: { cycleId?: number; employeeId?: number } = {}) {
-    const params = Object.entries(query).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${v}`).join('&');
-    return this.http.get<Review[]>(params ? `/reviews?${params}` : '/reviews');
+    return this.http.get<Review[]>('/reviews', { params: queryParams(query) });
   }
 
   getReview(id: number) {

@@ -76,4 +76,14 @@ describe('CandidateService', () => {
     expect(req.request.body).toEqual({ status: 'Rejected' });
     req.flush(mockCandidates[0]);
   });
+
+  it('should encode the name it searches for', () => {
+    service.getCandidatesByName('Jo&status=Rejected').subscribe();
+    const req = httpMock.expectOne((r) => r.url === '/candidates');
+    // What a server reads back: one filter, holding the whole name.
+    const sent = new URL(req.request.urlWithParams, 'http://api.invalid').searchParams;
+    expect([...sent.keys()]).toEqual(['firstName_like']);
+    expect(sent.get('firstName_like')).toBe('Jo&status=Rejected');
+    req.flush([]);
+  });
 });
