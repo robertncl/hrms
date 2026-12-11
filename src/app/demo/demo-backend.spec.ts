@@ -140,11 +140,26 @@ describe('DemoBackend', () => {
   });
 
   it('should register a new account that can then log in', async () => {
-    await request(http.post('/api/auth/register', { email: 'new@acme.com', password: 'pw' }));
-    await expectError(request(http.post('/api/auth/register', { email: 'new@acme.com', password: 'pw' })), 409);
+    await request(http.post('/api/auth/register', { email: 'new@acme.com', password: 'long enough' }));
+    await expectError(request(http.post('/api/auth/register', { email: 'new@acme.com', password: 'long enough' })), 409);
 
-    const response = await request(http.post<{ token: string }>('/api/auth/login', { email: 'new@acme.com', password: 'pw' }));
+    const response = await request(http.post<{ token: string }>('/api/auth/login', { email: 'new@acme.com', password: 'long enough' }));
     expect(response.token).toBeTruthy();
+  });
+
+  it('should store a registered password only as a salted hash', async () => {
+    await request(http.post('/api/auth/register', { email: 'new@acme.com', password: 'long enough' }));
+    const saved = localStorage.getItem('acme-people-db')!;
+    expect(saved).not.toContain('long enough');
+    const [user] = JSON.parse(saved).users as { password?: string; passwordHash?: string }[];
+    expect(user.password).toBeUndefined();
+    expect(user.passwordHash).toMatch(/^pbkdf2-sha256\$/);
+  });
+
+  it('should refuse registrations with a bad address or a short password', async () => {
+    await expectError(request(http.post('/api/auth/register', { email: 'not-an-address', password: 'long enough' })), 422);
+    await expectError(request(http.post('/api/auth/register', { email: 'new@acme.com', password: 'short' })), 422);
+    await expectError(request(http.post('/api/auth/register', { email: 'new@acme.com', password: 12345678 })), 400);
   });
 
   it('should persist changes and restore the seed on reset', async () => {
@@ -296,13 +311,16 @@ describe('DemoBackend', () => {
       const registered = await signIn('me@example.com', 'pw');
       expect(registered.user.role).toBe('HR Administrator');
 
-      const saved = JSON.parse(localStorage.getItem('acme-people-db')!).users as { email: string; permissions?: object }[];
+      const saved = JSON.parse(localStorage.getItem('acme-people-db')!).users as { email: string; permissions?: object; password?: string; passwordHash?: string }[];
       expect(saved.map((u) => u.email)).toEqual(['me@example.com']);
       expect(saved[0].permissions).toBeUndefined();
+      // A password saved as typed by an older version is hashed on the way in.
+      expect(saved[0].password).toBeUndefined();
+      expect(saved[0].passwordHash).toMatch(/^pbkdf2-sha256\$/);
     });
 
     it('should not let anyone register a built-in address', async () => {
-      await expectError(request(http.post('/api/auth/register', { email: 'Employee@acme.com', password: 'pw' })), 409);
+      await expectError(request(http.post('/api/auth/register', { email: 'Employee@acme.com', password: 'long enough' })), 409);
     });
 
     it('should describe the session behind a token', async () => {
@@ -319,6 +337,45 @@ describe('DemoBackend', () => {
       await expectError(request(http.get('/api/auth/session')), 401);
       token = null;
       await expectError(request(http.get('/api/auth/session')), 401);
+    });
+
+    it('should refuse a token made up for another account', async () => {
+      // Tokens used to carry the account's address, so anyone could write one.
+      token = `demo.${btoa(encodeURIComponent('admin@acme.com'))}.0123456789`;
+      await expectError(request(http.get('/employees')), 401);
+      token = `demo.${'0'.repeat(64)}`;
+      await expectError(request(http.get('/employees')), 401);
+    });
+
+    it('should not put the account or a usable token in the session it hands out', async () => {
+      const { token: issued } = await signIn('admin@acme.com');
+      expect(issued).not.toContain(btoa(encodeURIComponent('admin@acme.com')));
+      expect(localStorage.getItem('acme-people-sessions')).not.toContain(issued);
+    });
+
+    it('should end the session on sign-out', async () => {
+      const { token: issued } = await signIn('employee@acme.com');
+      await request(http.post('/api/auth/logout', {}));
+      token = issued;
+      await expectError(request(http.get('/api/auth/session')), 401);
+      await expectError(request(http.get('/employees')), 401);
+    });
+
+    it('should end a session once it expires', async () => {
+      await signIn('employee@acme.com');
+      const later = Date.now() + 13 * 60 * 60 * 1000;
+      spyOn(Date, 'now').and.returnValue(later);
+      await expectError(request(http.get('/api/auth/session')), 401);
+    });
+
+    it('should lock an address for a while after repeated wrong passwords', async () => {
+      token = null;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        await expectError(request(http.post('/api/auth/login', { email: 'lead@acme.com', password: 'guess' })), 401);
+      }
+      await expectError(request(http.post('/api/auth/login', { email: 'lead@acme.com', password: DEMO_PASSWORD })), 429);
+      // Other addresses are unaffected.
+      await signIn('employee@acme.com');
     });
 
     it('should refuse data requests without a session', async () => {

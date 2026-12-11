@@ -86,12 +86,19 @@ describe('RegistrationComponent', () => {
   });
 
   it('should register, sign in and go to the dashboard', () => {
-    component.credentials = { email: 'a@b.com', password: 'secret', confirmPassword: 'secret' };
+    component.credentials = { email: 'a@b.com', password: 'long secret', confirmPassword: 'long secret' };
     component.submit();
 
-    expect(mockAuthService.register).toHaveBeenCalledWith({ email: 'a@b.com', password: 'secret' });
-    expect(mockAuthService.login).toHaveBeenCalledWith({ email: 'a@b.com', password: 'secret' });
+    expect(mockAuthService.register).toHaveBeenCalledWith({ email: 'a@b.com', password: 'long secret' });
+    expect(mockAuthService.login).toHaveBeenCalledWith({ email: 'a@b.com', password: 'long secret' });
     expect(navigateSpy).toHaveBeenCalledWith('/dashboard');
+  });
+
+  it('should not register a password under 8 characters', () => {
+    component.credentials = { email: 'a@b.com', password: 'short', confirmPassword: 'short' };
+    component.submit();
+    expect(mockAuthService.register).not.toHaveBeenCalled();
+    expect(component.error()).toContain('at least 8 characters');
   });
 
   it('should not register when the passwords differ', () => {

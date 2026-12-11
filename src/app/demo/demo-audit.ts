@@ -8,7 +8,7 @@ type Person = { id: number; firstName: string; lastName: string };
 export const AUDIT_LIMIT = 2000;
 
 /** Never written to the log, whatever the record. */
-const SECRET_FIELDS = new Set(['password', 'content', 'token', 'respondents', 'dependants']);
+const SECRET_FIELDS = new Set(['password', 'passwordHash', 'content', 'token', 'respondents', 'dependants']);
 /** Worked out by the API rather than stored, or bookkeeping that would only add noise. */
 const NOISE_FIELDS = new Set(['id', 'isAvailable', 'stage', 'updatedAt', 'updatedBy', 'decidedAt', 'decidedBy', 'proposedAt', 'proposedBy', 'startedAt', 'startedBy', 'doneAt', 'doneBy']);
 const MAX_CHANGES = 15;

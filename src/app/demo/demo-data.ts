@@ -20,11 +20,14 @@ export type DemoRole = 'HR Administrator' | 'Team Lead' | 'Recruiter' | 'Learnin
 /** A sign-in. Permissions are never stored: they always come from the role. */
 export type DemoAccount = User & {
     role: DemoRole;
-    password: string;
+    /** Registered accounts keep only a salted hash (see password-hash.ts). */
+    passwordHash?: string;
+    /** Built-in accounts only: their password is public, on the sign-in page. */
+    password?: string;
 };
 
 /** A built-in demo account, with a line for the sign-in page saying what it is for. */
-export type BuiltInDemoAccount = DemoAccount & { summary: string };
+export type BuiltInDemoAccount = DemoAccount & { password: string; summary: string };
 
 export type DemoDatabase = {
     /** Accounts created on the registration page. Built-in accounts live in code. */

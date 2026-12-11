@@ -33,6 +33,7 @@ import { changeWindow, electionProblem, windowProblem } from '../shared/function
 import { currencyFor } from '../shared/functions/pay';
 import { firstOfNextMonth, isIsoDate, toIsoDate } from '../shared/functions/dates';
 import { Survey } from '../infrastructure/types/survey';
+import { hashPassword, sha256, verifyPassword } from './password-hash';
 import { answersProblem, effectiveStatus, inAudience, shuffled, surveyProblem, surveyResults } from '../shared/functions/surveys';
 import {
     DEMO_ACCOUNTS,
@@ -47,6 +48,18 @@ import {
 } from './demo-data';
 
 const STORAGE_KEY = 'acme-people-db';
+/** Sessions the API has issued, kept apart from the data so a reset doesn't sign anyone out. */
+const SESSIONS_KEY = 'acme-people-sessions';
+/** How long a sign-in lasts. */
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+/** The most sessions kept; the oldest are dropped first. */
+const MAX_SESSIONS = 50;
+/** Failed sign-ins allowed for one address before it is locked for a while. */
+const MAX_FAILED_SIGN_INS = 5;
+const SIGN_IN_LOCK_MS = 5 * 60 * 1000;
+const MIN_PASSWORD_LENGTH = 8;
+const MAX_PASSWORD_LENGTH = 128;
+const EMAIL_PATTERN = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
 
 type Collection = Exclude<keyof DemoDatabase, 'users' | 'audit-log' | 'survey-responses'>;
 type Row = { id: number } & Record<string, unknown>;
@@ -102,24 +115,44 @@ const ACTIONS: Record<Permissions, string> = {
 const forbidden = (permission: Permissions): Result => fail(403, `Your role can't ${ACTIONS[permission]}.`);
 const outsideTeam = (): Result => fail(403, 'You can only do this for people who report to you.');
 
-/** Tokens name the account they were issued to: `demo.<base64 email>.<random>`. */
-const issueToken = (email: string) => `demo.${btoa(encodeURIComponent(email))}.${randomId()}`;
+type StoredSession = { email: string; expiresAt: number };
 
-function tokenEmail(req: HttpRequest<unknown>): string | null {
-    const match = /^Bearer demo\.([A-Za-z0-9+/=]+)\.[\w-]+$/.exec(req.headers.get('Authorization') ?? '');
-    if (!match) {
-        return null;
-    }
+/** A token nobody can guess: 32 random bytes. It carries nothing about the account. */
+const issueToken = () => `demo.${toHex(crypto.getRandomValues(new Uint8Array(32)))}`;
+
+function bearerToken(req: HttpRequest<unknown>): string | null {
+    const match = /^Bearer (demo\.[0-9a-f]{64})$/.exec(req.headers.get('Authorization') ?? '');
+    return match ? match[1] : null;
+}
+
+/** Sessions are stored by a hash of their token, so storage never holds a usable token. */
+const sessionKey = (token: string) => toHex(sha256(new TextEncoder().encode(token)));
+
+function readSessions(now = Date.now()): Record<string, StoredSession> {
     try {
-        return decodeURIComponent(atob(match[1]));
+        const stored = JSON.parse(localStorage.getItem(SESSIONS_KEY) ?? '{}') as Record<string, StoredSession>;
+        return Object.fromEntries(Object.entries(stored).filter(([, s]) => typeof s?.email === 'string' && s.expiresAt > now));
     } catch {
-        return null;
+        return {};
     }
+}
+
+function writeSessions(sessions: Record<string, StoredSession>) {
+    const newestFirst = Object.entries(sessions).sort(([, a], [, b]) => b.expiresAt - a.expiresAt).slice(0, MAX_SESSIONS);
+    try {
+        localStorage.setItem(SESSIONS_KEY, JSON.stringify(Object.fromEntries(newestFirst)));
+    } catch {
+        // Storage may be full or blocked; the session then lasts only until a reload.
+    }
+}
+
+function toHex(bytes: Uint8Array): string {
+    return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
 }
 
 /** What the client is told about whoever is signed in. */
 function session(account: DemoAccount) {
-    const { password: _, ...user } = account;
+    const { password: _, passwordHash: __, ...user } = account;
     return { user, permissions: permissionsFor(account.role) };
 }
 
@@ -138,6 +171,8 @@ export class DemoBackend {
     /** Simulated network latency, so loading states are visible. */
     latency = 250;
     private db = this.load();
+    /** Failed sign-ins by address, so a password can't be guessed by trying them all. */
+    private readonly failedSignIns = new Map<string, { count: number; lockedUntil: number }>();
 
     /** Returns a response for API requests, or null to let the request through. */
     handle(req: HttpRequest<unknown>): Observable<HttpEvent<unknown>> | null {
@@ -146,8 +181,10 @@ export class DemoBackend {
 
         let result: Result;
         if (first === 'api' && second === 'auth' && third && rest.length === 0) {
+            // Who was signed in, read before a sign-out ends the session.
+            const actor = this.signedIn(req);
             result = this.auth(third, req);
-            this.auditAuth(third, req, result);
+            this.auditAuth(third, req, result, actor);
         } else if (first === 'leave-balances' && !second) {
             result = this.balances(req, url.searchParams);
         } else if (first === 'audit-log' && !second) {
@@ -221,7 +258,7 @@ export class DemoBackend {
     }
 
     /** Sign-ins, failed sign-ins, sign-outs and new accounts. Passwords are never logged. */
-    private auditAuth(action: string, req: HttpRequest<unknown>, result: Result) {
+    private auditAuth(action: string, req: HttpRequest<unknown>, result: Result, actor: DemoAccount | undefined) {
         if (action === 'login') {
             const email = String((req.body as { email?: unknown })?.email ?? '').trim().toLowerCase().slice(0, 120);
             if (result.status < 400) {
@@ -232,8 +269,7 @@ export class DemoBackend {
                 });
             }
         } else if (action === 'logout' && result.status < 400) {
-            const account = this.signedIn(req);
-            if (account) this.audit(account, { action: 'Signed out', entity: 'session', summary: 'Signed out' });
+            if (actor) this.audit(actor, { action: 'Signed out', entity: 'session', summary: 'Signed out' });
         } else if (action === 'register' && result.status < 400) {
             const email = String((req.body as { email?: unknown })?.email ?? '').trim().toLowerCase();
             this.audit(this.account(email), { action: 'Registered', entity: 'session', summary: `Registered ${email}` });
@@ -286,15 +322,30 @@ export class DemoBackend {
         if (req.method !== 'POST') {
             return fail(405, 'Method not allowed');
         }
-        const { email = '', password = '' } = (req.body ?? {}) as { email?: string; password?: string };
+        const body = (req.body ?? {}) as { email?: unknown; password?: unknown };
+        const email = typeof body.email === 'string' ? body.email : '';
+        const password = typeof body.password === 'string' ? body.password : '';
         const normalizedEmail = email.trim().toLowerCase();
 
         switch (action) {
             case 'login': {
-                const account = this.account(normalizedEmail);
-                if (account && account.password === password) {
-                    return ok({ token: issueToken(account.email), ...session(account) });
+                const now = Date.now();
+                const failures = this.failedSignIns.get(normalizedEmail);
+                if (failures && failures.lockedUntil > now) {
+                    return fail(429, 'Too many failed sign-ins for this address. Wait a few minutes and try again.');
                 }
+                const account = this.account(normalizedEmail);
+                if (account && passwordMatches(account, password)) {
+                    this.failedSignIns.delete(normalizedEmail);
+                    const token = issueToken();
+                    writeSessions({ ...readSessions(now), [sessionKey(token)]: { email: account.email, expiresAt: now + SESSION_TTL_MS } });
+                    return ok({ token, ...session(account) });
+                }
+                const count = (failures?.count ?? 0) + 1;
+                this.failedSignIns.set(normalizedEmail, {
+                    count: count >= MAX_FAILED_SIGN_INS ? 0 : count,
+                    lockedUntil: count >= MAX_FAILED_SIGN_INS ? now + SIGN_IN_LOCK_MS : 0,
+                });
                 if (!account && normalizedEmail.endsWith(`@${LEGACY_DEMO_DOMAIN}`)) {
                     const [name] = normalizedEmail.split('@');
                     const suggestion = DEMO_ACCOUNTS.find(a => a.email === `${name}@${DEMO_DOMAIN}`)?.email ?? DEMO_ACCOUNTS[0].email;
@@ -302,11 +353,25 @@ export class DemoBackend {
                 }
                 return fail(401, 'Invalid email or password');
             }
-            case 'logout':
+            case 'logout': {
+                // The token stops working at once, wherever a copy of it is.
+                const token = bearerToken(req);
+                if (token) {
+                    const sessions = readSessions();
+                    delete sessions[sessionKey(token)];
+                    writeSessions(sessions);
+                }
                 return ok({});
+            }
             case 'register': {
                 if (!normalizedEmail || !password) {
                     return fail(400, 'Email and password are required');
+                }
+                if (normalizedEmail.length > 120 || !EMAIL_PATTERN.test(normalizedEmail)) {
+                    return fail(422, 'Enter an email address like name@example.com.');
+                }
+                if (password.length < MIN_PASSWORD_LENGTH || password.length > MAX_PASSWORD_LENGTH) {
+                    return fail(422, `Choose a password of ${MIN_PASSWORD_LENGTH} to ${MAX_PASSWORD_LENGTH} characters.`);
                 }
                 if (this.account(normalizedEmail)) {
                     return fail(409, 'An account with this email already exists');
@@ -316,7 +381,7 @@ export class DemoBackend {
                     name: normalizedEmail.split('@')[0],
                     email: normalizedEmail,
                     role: 'HR Administrator',
-                    password,
+                    passwordHash: hashPassword(password),
                 });
                 return ok({}, 201);
             }
@@ -332,8 +397,10 @@ export class DemoBackend {
             ?? this.db.users.find(u => u.email.toLowerCase() === normalized);
     }
 
+    /** Whose session `req` carries: only a token this API issued, still unexpired and not signed out. */
     private signedIn(req: HttpRequest<unknown>): DemoAccount | undefined {
-        const email = tokenEmail(req);
+        const token = bearerToken(req);
+        const email = token ? readSessions()[sessionKey(token)]?.email : undefined;
         return email ? this.account(email) : undefined;
     }
 
@@ -1396,7 +1463,11 @@ function migrate(stored: Partial<DemoDatabase>): DemoDatabase {
     const builtIn = new Set(DEMO_ACCOUNTS.map(a => a.email));
     db.users = db.users
         .filter(u => !builtIn.has(u.email.toLowerCase()) && !u.email.toLowerCase().endsWith(`@${LEGACY_DEMO_DOMAIN}`))
-        .map(({ name, email, password, role }) => ({ name, email, password, role: role ?? 'HR Administrator' }));
+        // Older versions kept registered passwords as typed: hash them now.
+        .map(({ name, email, password, passwordHash, role }) => ({
+            name, email, role: role ?? 'HR Administrator',
+            passwordHash: passwordHash ?? hashPassword(password ?? ''),
+        }));
     // Seeded people saved before a detail existed get it filled in. Whatever
     // the visitor set themselves (including a cleared manager) is left alone.
     const seeded = new Map(seed.employees.map(e => [e.id, e]));
@@ -1461,8 +1532,11 @@ function defaultsFor(collection: Collection): Record<string, unknown> {
     }
 }
 
-function randomId(): string {
-    return globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
+/** Built-in accounts share the public demo password; registered ones keep only a hash. */
+function passwordMatches(account: DemoAccount, password: string): boolean {
+    if (!password) return false;
+    if (account.passwordHash) return verifyPassword(password, account.passwordHash);
+    return account.password !== undefined && account.password === password;
 }
 
 export const demoBackendInterceptor: HttpInterceptorFn = (
