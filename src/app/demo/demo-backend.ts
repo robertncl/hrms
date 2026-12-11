@@ -453,7 +453,9 @@ export class DemoBackend {
                 return need('AssignTraining') ?? covered();
             }
             case 'projects':
-                return null;
+                // Everyone sees the projects; changing them (or who is on them)
+                // reaches across teams, so it is for HR.
+                return method === 'GET' ? null : need('EditEmployeeGeneralDetails') ?? need('OrgWideAccess');
             case 'pay-bands':
             case 'share-prices':
                 // Bands and the share price are open to everyone: pay transparency.
