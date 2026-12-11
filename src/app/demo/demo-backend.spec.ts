@@ -378,6 +378,20 @@ describe('DemoBackend', () => {
       await signIn('employee@acme.com');
     });
 
+    it('should let only HR change projects', async () => {
+      const project = seed.projects[0];
+      for (const email of ['employee@acme.com', 'lead@acme.com', 'recruiter@acme.com', 'learning@acme.com']) {
+        await signIn(email);
+        expect((await request(http.get<Project[]>('/projects'))).length).withContext(email).toBe(seed.projects.length);
+        await expectError(request(http.post('/projects', { name: 'Shadow project', employees: [] })), 403);
+        await expectError(request(http.patch(`/projects/${project.id}`, { employees: [] })), 403);
+        await expectError(request(http.delete(`/projects/${project.id}`)), 403);
+      }
+      await signIn('admin@acme.com');
+      const renamed = await request(http.patch<Project>(`/projects/${project.id}`, { name: 'Renamed' }));
+      expect(renamed.name).toBe('Renamed');
+    });
+
     it('should refuse data requests without a session', async () => {
       token = null;
       await expectError(request(http.get('/employees')), 401);
