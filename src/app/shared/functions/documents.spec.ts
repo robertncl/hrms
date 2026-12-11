@@ -51,6 +51,18 @@ describe('documents', () => {
       expect(documentProblem(upload())).toBeNull();
     });
 
+    it('should refuse a file too big without decoding it', () => {
+      const decode = spyOn(window, 'atob').and.callThrough();
+      const huge = `data:application/pdf;base64,${'A'.repeat(8 * 1024 * 1024)}`;
+      expect(documentProblem(upload({ content: huge, size: 6 * 1024 * 1024 }))).toContain('Files can be up to');
+      expect(decode).not.toHaveBeenCalled();
+    });
+
+    it('should accept a file of exactly the largest size', () => {
+      const largest = '%PDF-' + 'x'.repeat(MAX_DOCUMENT_BYTES - 5);
+      expect(documentProblem(upload({ content: toDataUrl(largest, 'application/pdf'), size: largest.length }))).toBeNull();
+    });
+
     it('should refuse files that are not what they claim, or too big', () => {
       const html = '<html><script>alert(1)</script></html>';
       expect(documentProblem(upload({ content: toDataUrl(html, 'application/pdf'), size: html.length }))).toBe("That file isn't really a PDF.");

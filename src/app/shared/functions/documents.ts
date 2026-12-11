@@ -79,6 +79,10 @@ export function documentProblem(doc: Partial<Record<keyof DocumentRecord | 'cont
   if (typeof doc.fileName !== 'string' || !allowed.includes(extensionOf(doc.fileName))) {
     return `${TYPE_NAMES[mimeType].replace(/^a /, 'A ').replace(/^plain/, 'Plain')} file should end in .${allowed.join(' or .')}.`;
   }
+  // Refuse an oversized file from its length alone, before decoding it: base64
+  // spends 4 characters on every 3 bytes, plus the data: prefix.
+  const maxLength = `data:${mimeType};base64,`.length + Math.ceil(MAX_DOCUMENT_BYTES / 3) * 4;
+  if (typeof doc.content === 'string' && doc.content.length > maxLength) return `Files can be up to ${formatBytes(MAX_DOCUMENT_BYTES)} in this demo.`;
   const bytes = decodeDataUrl(doc.content, mimeType);
   if (!bytes) return "That file couldn't be read.";
   if (bytes.length > MAX_DOCUMENT_BYTES) return `Files can be up to ${formatBytes(MAX_DOCUMENT_BYTES)} in this demo.`;
