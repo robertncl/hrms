@@ -173,9 +173,18 @@ export class DemoBackend {
     private db = this.load();
     /** Failed sign-ins by address, so a password can't be guessed by trying them all. */
     private readonly failedSignIns = new Map<string, { count: number; lockedUntil: number }>();
+    /** Set when a request changes the data, so reads don't rewrite the whole store. */
+    private changed = false;
+    /**
+     * Worked out once per request rather than once per row: who an account may
+     * act for, and who is away today. Cleared as each request starts; a request
+     * that changes reporting lines doesn't read scope after making the change.
+     */
+    private readonly memo = new Map<string, unknown>();
 
     /** Returns a response for API requests, or null to let the request through. */
     handle(req: HttpRequest<unknown>): Observable<HttpEvent<unknown>> | null {
+        this.memo.clear();
         const url = new URL(req.urlWithParams, 'http://demo.invalid');
         const [first, second, third, ...rest] = url.pathname.split('/').filter(Boolean);
 
@@ -205,7 +214,12 @@ export class DemoBackend {
         } else {
             return null;
         }
-        this.save();
+        // A read leaves the data as it was (bar an audit entry, which sets
+        // `changed`), so it needn't re-serialise everything, documents included.
+        if (req.method !== 'GET' || this.changed) {
+            this.save();
+        }
+        this.changed = false;
 
         return timer(this.latency).pipe(
             mergeMap(() =>
@@ -222,6 +236,7 @@ export class DemoBackend {
 
     /** Writes one entry, stamped now and with who did it. */
     private audit(account: Pick<DemoAccount, 'name' | 'email' | 'role'> | undefined, entry: Omit<AuditEntry, 'id' | 'at' | 'actor' | 'actorEmail' | 'actorRole'>) {
+        this.changed = true;
         this.db['audit-log'] = appendAudit(this.db['audit-log'], {
             at: new Date().toISOString(),
             actor: account?.name ?? 'Unknown',
@@ -686,9 +701,24 @@ export class DemoBackend {
     }
 
     private scope(account: DemoAccount): Set<number> | null {
-        return scopeOf(this.db.employees, {
+        return this.memoized(`scope:${account.email}`, () => scopeOf(this.db.employees, {
             orgWide: permissionsFor(account.role).OrgWideAccess,
             employeeId: account.employeeId,
+        }));
+    }
+
+    private memoized<T>(key: string, compute: () => T): T {
+        if (!this.memo.has(key)) this.memo.set(key, compute());
+        return this.memo.get(key) as T;
+    }
+
+    /** Everyone on approved leave today. */
+    private awayToday(): Set<number> {
+        return this.memoized('away', () => {
+            const today = daysFromToday(0);
+            return new Set(this.db['time-off-requests']
+                .filter(r => r.status === 'Approved' && r.startDate <= today && today <= r.endDate)
+                .map(r => r.employeeId));
         });
     }
 
@@ -949,10 +979,7 @@ export class DemoBackend {
             }
             // Availability follows approved time off, so approving a request
             // that covers today immediately marks the employee as away.
-            const today = daysFromToday(0);
-            (copy as unknown as Employee).isAvailable = !this.db['time-off-requests'].some(
-                r => r.employeeId === row.id && r.status === 'Approved' && r.startDate <= today && today <= r.endDate,
-            );
+            (copy as unknown as Employee).isAvailable = !this.awayToday().has(row.id);
         }
         if (collection === 'enrollments') {
             const enrollment = copy as unknown as Enrollment;

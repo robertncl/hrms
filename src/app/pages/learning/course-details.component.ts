@@ -27,7 +27,7 @@ import { ConfirmationDialogComponent } from 'src/app/shared/components/confirmat
 import { IconComponent } from 'src/app/shared/components/icon.component';
 import { ProgressMeterComponent } from 'src/app/shared/components/progress-meter.component';
 import { enableLightDismissFallback } from 'src/app/shared/functions/light-dismiss';
-import { daysFromToday } from 'src/app/demo/demo-data';
+import { daysFromToday } from 'src/app/shared/functions/dates';
 import { completionRate, enrollmentLabel, enrollmentTone, formatDuration, isOverdue } from './learning';
 
 const DEFAULT_DUE_DAYS = 30;

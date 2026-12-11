@@ -1,6 +1,6 @@
 import { Course, CourseCategory, CourseFormat, Enrollment } from 'src/app/infrastructure/types/course';
 import { BadgeTone } from 'src/app/shared/functions/status-badge';
-import { daysFromToday } from 'src/app/demo/demo-data';
+import { daysFromToday } from 'src/app/shared/functions/dates';
 
 export const COURSE_CATEGORIES: CourseCategory[] = ['Onboarding', 'Compliance', 'Technical', 'Leadership', 'Soft skills'];
 export const COURSE_FORMATS: CourseFormat[] = ['Self-paced', 'Video', 'Workshop'];

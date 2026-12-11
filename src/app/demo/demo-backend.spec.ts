@@ -162,6 +162,46 @@ describe('DemoBackend', () => {
     await expectError(request(http.post('/api/auth/register', { email: 'new@acme.com', password: 12345678 })), 400);
   });
 
+  describe('performance', () => {
+    it('should not rewrite the stored data for a read', async () => {
+      const setItem = spyOn(Storage.prototype, 'setItem').and.callThrough();
+      await request(http.get('/employees'));
+      await request(http.get('/salary-changes'));
+      expect(setItem.calls.allArgs().some(([key]) => key === 'acme-people-db')).toBeFalse();
+
+      // A read that writes the audit log is saved, as is any change.
+      const personal = seed.documents.find((d) => d.employeeId !== undefined)!;
+      await request(http.get(`/documents/${personal.id}/content`));
+      expect(setItem.calls.allArgs().some(([key]) => key === 'acme-people-db')).toBeTrue();
+    });
+
+    it('should list a large reporting line quickly', async () => {
+      // Olivia (1) heads a long chain of 3,000 extra people, each with a salary.
+      const big = createDemoDatabase();
+      const first = 1000;
+      for (let i = 0; i < 3000; i++) {
+        const id = first + i;
+        big.employees.push({ ...seed.employees[1], id, managerId: i === 0 ? 1 : id - 1 });
+        big['salary-changes'].push({ ...seed['salary-changes'][0], id: 10_000 + i, employeeId: id });
+      }
+      localStorage.setItem('acme-people-db', JSON.stringify(big));
+      TestBed.resetTestingModule();
+      TestBed.configureTestingModule({
+        providers: [provideHttpClient(withInterceptors([withToken, demoBackendInterceptor]))],
+      });
+      http = TestBed.inject(HttpClient);
+      TestBed.inject(DemoBackend).latency = 0;
+      await signIn('lead@acme.com');
+
+      const started = performance.now();
+      const changes = await request(http.get<SalaryChange[]>('/salary-changes'));
+      const employees = await request(http.get<Employee[]>('/employees'));
+      expect(changes.filter((c) => c.employeeId >= first).length).toBe(3000);
+      expect(employees.length).toBe(big.employees.length);
+      expect(performance.now() - started).toBeLessThan(1000);
+    });
+  });
+
   it('should persist changes and restore the seed on reset', async () => {
     await request(http.delete('/employees/1'));
     expect(JSON.parse(localStorage.getItem('acme-people-db')!).employees.length).toBe(seed.employees.length - 1);

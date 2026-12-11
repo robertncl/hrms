@@ -1,7 +1,7 @@
-import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, EnvironmentInjector, computed, inject, signal, viewChild } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { environment } from 'src/environments/environment';
-import { DemoBackend } from '../demo/demo-backend';
+import { loadDemoBackend } from '../demo/demo-interceptor';
 import { filter, forkJoin, map, of } from 'rxjs';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { AuthService } from '../services/auth.service';
@@ -238,7 +238,7 @@ export class ShellComponent {
   private readonly authService = inject(AuthService);
   private readonly notificationService = inject(NotificationService);
   private readonly router = inject(Router);
-  private readonly demoBackend = inject(DemoBackend);
+  private readonly injector = inject(EnvironmentInjector);
   private readonly employeeService = inject(EmployeeService);
   private readonly timeOffRequestService = inject(TimeOffRequestService);
   private readonly candidateService = inject(CandidateService);
@@ -382,9 +382,11 @@ export class ShellComponent {
 
   resetDemo() {
     if (confirm('Reset all demo data to its original state? Your changes will be lost.')) {
-      this.demoBackend.reset();
-      localStorage.removeItem('notifications');
-      location.reload();
+      loadDemoBackend().then((DemoBackend) => {
+        this.injector.get(DemoBackend).reset();
+        localStorage.removeItem('notifications');
+        location.reload();
+      });
     }
   }
 }

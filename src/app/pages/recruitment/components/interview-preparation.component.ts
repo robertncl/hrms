@@ -2,7 +2,7 @@ import { Component, Input, computed, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { EmployeeService } from 'src/app/services/employee.service';
 import { CandidateWorkflow } from '../candidate-workflow';
-import { daysFromToday } from 'src/app/demo/demo-data';
+import { daysFromToday } from 'src/app/shared/functions/dates';
 
 @Component({
   selector: 'app-interview-preparation',

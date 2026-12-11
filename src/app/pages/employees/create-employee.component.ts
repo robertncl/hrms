@@ -3,7 +3,8 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { EmployeeService, NewEmployee } from 'src/app/services/employee.service';
-import { daysFromToday, workEmail } from 'src/app/demo/demo-data';
+import { workEmail } from 'src/app/demo/demo-accounts';
+import { daysFromToday } from 'src/app/shared/functions/dates';
 import { EmployeeFormFieldsComponent, createEmployeeForm } from './employee-form-fields.component';
 
 @Component({

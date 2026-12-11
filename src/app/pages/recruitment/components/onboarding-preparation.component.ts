@@ -5,7 +5,7 @@ import { Employee } from 'src/app/infrastructure/types/employee';
 import { EmployeeService } from 'src/app/services/employee.service';
 import { PermissionsService } from 'src/app/services/permissions.service';
 import { CandidateWorkflow } from '../candidate-workflow';
-import { workEmail } from 'src/app/demo/demo-data';
+import { workEmail } from 'src/app/demo/demo-accounts';
 
 const CHECKLIST = ['Laptop and equipment ordered', 'Accounts and access requested', 'Onboarding buddy assigned', 'Welcome email sent'];
 
