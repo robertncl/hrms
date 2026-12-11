@@ -177,27 +177,21 @@ describe('DemoBackend', () => {
 
     it('should list a large reporting line quickly', async () => {
       // Olivia (1) heads a long chain of 3,000 extra people, each with a salary.
-      const big = createDemoDatabase();
+      // Seeded in memory, so the fixture never goes near storage.
+      const db = backend['db'];
       const first = 1000;
       for (let i = 0; i < 3000; i++) {
         const id = first + i;
-        big.employees.push({ ...seed.employees[1], id, managerId: i === 0 ? 1 : id - 1 });
-        big['salary-changes'].push({ ...seed['salary-changes'][0], id: 10_000 + i, employeeId: id });
+        db.employees.push({ ...seed.employees[1], id, managerId: i === 0 ? 1 : id - 1 });
+        db['salary-changes'].push({ ...seed['salary-changes'][0], id: 10_000 + i, employeeId: id });
       }
-      localStorage.setItem('acme-people-db', JSON.stringify(big));
-      TestBed.resetTestingModule();
-      TestBed.configureTestingModule({
-        providers: [provideHttpClient(withInterceptors([withToken, demoBackendInterceptor]))],
-      });
-      http = TestBed.inject(HttpClient);
-      TestBed.inject(DemoBackend).latency = 0;
       await signIn('lead@acme.com');
 
       const started = performance.now();
       const changes = await request(http.get<SalaryChange[]>('/salary-changes'));
       const employees = await request(http.get<Employee[]>('/employees'));
       expect(changes.filter((c) => c.employeeId >= first).length).toBe(3000);
-      expect(employees.length).toBe(big.employees.length);
+      expect(employees.length).toBe(db.employees.length);
       expect(performance.now() - started).toBeLessThan(1000);
     });
   });
