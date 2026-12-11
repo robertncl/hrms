@@ -1,4 +1,5 @@
-import { HttpClient, HttpParams } from '@angular/common/http';
+import { HttpClient } from '@angular/common/http';
+import { queryParams } from '../shared/functions/query-params';
 import { Injectable, inject } from '@angular/core';
 import { AuditPage, AuditQuery } from '../infrastructure/types/audit';
 
@@ -8,10 +9,6 @@ export class AuditService {
   private readonly http = inject(HttpClient);
 
   getEntries(query: AuditQuery = {}) {
-    let params = new HttpParams();
-    for (const [key, value] of Object.entries(query)) {
-      if (value !== undefined && value !== null && value !== '') params = params.set(key, String(value));
-    }
-    return this.http.get<AuditPage>('/audit-log', { params });
+    return this.http.get<AuditPage>('/audit-log', { params: queryParams(query) });
   }
 }

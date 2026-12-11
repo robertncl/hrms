@@ -1,4 +1,5 @@
 import { HttpClient } from '@angular/common/http';
+import { queryParams } from '../shared/functions/query-params';
 import { Injectable, inject } from '@angular/core';
 import { Journey, JourneyKind, JourneyTask } from '../infrastructure/types/journey';
 
@@ -29,8 +30,7 @@ export class JourneyService {
   }
 
   getTasks(query: { journeyId?: number; employeeId?: number } = {}) {
-    const params = Object.entries(query).filter(([, v]) => v !== undefined).map(([k, v]) => `${k}=${v}`).join('&');
-    return this.http.get<JourneyTask[]>(params ? `/journey-tasks?${params}` : '/journey-tasks');
+    return this.http.get<JourneyTask[]>('/journey-tasks', { params: queryParams(query) });
   }
 
   setDone(id: number, done: boolean) {

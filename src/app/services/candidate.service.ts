@@ -13,7 +13,8 @@ export class CandidateService {
   }
 
   getCandidatesByName(name: string) {
-    return this.http.get<Candidate[]>(`/candidates?firstName_like=${name}`);
+    // Encoded, so a name holding & or = can't add filters of its own.
+    return this.http.get<Candidate[]>('/candidates', { params: { firstName_like: name } });
   }
 
   getCandidate(id: number) {
