@@ -1,5 +1,5 @@
 import { NgOptimizedImage } from '@angular/common';
-import { Component, Input, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, DestroyRef, Input, OnInit, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Subscription, forkJoin } from 'rxjs';
 import { Employee } from 'src/app/infrastructure/types/employee';
@@ -434,6 +434,8 @@ export class EmployeeDetailsComponent implements OnInit {
   private readonly person = signal<Employee | undefined>(undefined);
   private initialized = false;
   private loading?: Subscription;
+  private documentsLoading?: Subscription;
+  private balancesLoading?: Subscription;
 
   /**
    * Route data. Moving from one profile to another (say, from "Reports to")
@@ -539,13 +541,33 @@ export class EmployeeDetailsComponent implements OnInit {
     return request ? clashInfo(request, this.requests(), this.colleagues()).text : '';
   });
 
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.cancelLoads());
+  }
+
   ngOnInit() {
     this.initialized = true;
     this.load();
   }
 
+  /**
+   * Drops every request still under way. Each is for the person shown when
+   * it was sent: one answering after the page has moved on would put the
+   * previous person's documents, pay or balances on this one's profile.
+   */
+  private cancelLoads() {
+    for (const loading of [this.loading, this.documentsLoading, this.balancesLoading, this.payLoading, this.journeyLoading]) {
+      loading?.unsubscribe();
+    }
+  }
+
   private load() {
-    this.loading?.unsubscribe();
+    this.cancelLoads();
+    // Nothing of the previous person's stays on screen while this one loads.
+    this.documents.set(null);
+    this.journey.set(null);
+    this.pay.set(null);
+    this.balances.set([]);
     this.loading = forkJoin({
       projects: this.projectService.getProjectsByEmployeeId(this.employee.id),
       employees: this.employeeService.getEmployees(),
@@ -585,7 +607,8 @@ export class EmployeeDetailsComponent implements OnInit {
       this.documents.set(null);
       return;
     }
-    this.documentService.getDocuments(this.employee.id).subscribe({
+    this.documentsLoading?.unsubscribe();
+    this.documentsLoading = this.documentService.getDocuments(this.employee.id).subscribe({
       next: (docs) => this.documents.set([...docs].sort((a, b) => b.uploadedAt.localeCompare(a.uploadedAt))),
       error: () => this.documents.set(null),
     });
@@ -640,7 +663,8 @@ export class EmployeeDetailsComponent implements OnInit {
       this.balances.set([]);
       return;
     }
-    this.leaveBalanceService.getBalances(this.employee.id).subscribe({
+    this.balancesLoading?.unsubscribe();
+    this.balancesLoading = this.leaveBalanceService.getBalances(this.employee.id).subscribe({
       next: (balances) => this.balances.set(balances),
       error: () => this.balances.set([]),
     });

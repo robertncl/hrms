@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { IMAGE_LOADER } from '@angular/common';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { Subject, of } from 'rxjs';
 import { EmployeeDetailsComponent } from './employee-details.component';
 import { ProjectService } from 'src/app/services/project.service';
 import { EmployeeService } from 'src/app/services/employee.service';
@@ -25,6 +25,7 @@ import { LeaveBalance } from 'src/app/shared/functions/leave';
 import { CompensationService } from 'src/app/services/compensation.service';
 import { JourneyService } from 'src/app/services/journey.service';
 import { DocumentService } from 'src/app/services/document.service';
+import { DocumentRecord } from 'src/app/infrastructure/types/document';
 import { SalaryChange, StockGrant } from 'src/app/infrastructure/types/compensation';
 
 describe('EmployeeDetailsComponent', () => {
@@ -383,6 +384,21 @@ describe('EmployeeDetailsComponent', () => {
     expect(card.querySelector('h2')!.textContent).toBe('Offboarding');
     expect(card.textContent!.replace(/\s+/g, ' ')).toContain('Leaves 31 Jan 2099 · 1 of 2 tasks done · 1 overdue');
     expect(card.querySelector('a[href="/journeys/4"]')).not.toBeNull();
+  });
+
+  it("should not show the previous person's documents after moving to another profile", () => {
+    const late = new Subject<DocumentRecord[]>();
+    spyOn(TestBed.inject(DocumentService), 'getDocuments').and.returnValue(late);
+    // John opens his own profile; his documents are still on their way...
+    render('Employee', 1);
+    // ...when he moves on to a colleague's, whose documents he can't see.
+    component.employee = report;
+    fixture.detectChanges();
+
+    late.next([{ id: 9, employeeId: 1, title: 'Passport', fileName: 'p.pdf', category: 'Identity', mimeType: 'application/pdf', size: 1, uploadedAt: '2026-01-01', uploadedBy: 'x' }]);
+    fixture.detectChanges();
+
+    expect(el().querySelector('[aria-labelledby="documents-title"]')).toBeNull();
   });
 
   it('should show documents to HR and the person, but not to a lead', () => {
