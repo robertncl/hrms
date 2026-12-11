@@ -39,3 +39,8 @@ export function firstOfNextMonth(date: string): string {
   const d = parseIso(date);
   return toIsoDate(new Date(d.getFullYear(), d.getMonth() + 1, 1));
 }
+
+/** ISO date (yyyy-mm-dd) `offset` days from today, in local time. */
+export function daysFromToday(offset: number, today = new Date()): string {
+  return toIsoDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset));
+}

@@ -1,12 +1,17 @@
 import { Routes } from '@angular/router';
-import { LoginComponent } from './pages/login.component';
 import { ShellComponent } from './layout/shell.component';
 import { InfoPageComponent } from './pages/info-page.component';
 import { authGuard, guestGuard } from './shared/guards/auth.guard';
 import { permissionGuard } from './shared/guards/permission.guard';
 
 export const routes: Routes = [
-  { path: 'login', component: LoginComponent, canActivate: [guestGuard], title: 'Sign in' },
+  {
+    path: 'login',
+    canActivate: [guestGuard],
+    title: 'Sign in',
+    // Lazy, like registration: someone already signed in never needs it, or the forms package it brings.
+    loadComponent: () => import('./pages/login.component').then((m) => m.LoginComponent),
+  },
   {
     path: 'registration',
     canActivate: [guestGuard],

@@ -29,7 +29,7 @@ import { TimeOffManagementService } from 'src/app/services/time-off-management.s
 import { AvatarComponent } from 'src/app/shared/components/avatar.component';
 import { enableLightDismissFallback } from 'src/app/shared/functions/light-dismiss';
 import { absenceType, clashInfo, formatRange } from 'src/app/shared/functions/absence';
-import { daysFromToday } from 'src/app/demo/demo-data';
+import { daysFromToday } from 'src/app/shared/functions/dates';
 import { timelineBars, timelineWeeks, todayFraction } from './absence-timeline';
 
 const REQUEST_TYPES: TimeOffRequest['type'][] = [

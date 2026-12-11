@@ -6,7 +6,10 @@ type Reporting = Pick<Employee, 'id' | 'managerId'>;
 export function reportingLine(employees: Reporting[], managerId: number): Set<number> {
   const reports = new Map<number, number[]>();
   for (const { id, managerId: manager } of employees) {
-    if (manager != null) reports.set(manager, [...(reports.get(manager) ?? []), id]);
+    if (manager == null) continue;
+    const list = reports.get(manager);
+    if (list) list.push(id);
+    else reports.set(manager, [id]);
   }
   const line = new Set<number>();
   const queue = [...(reports.get(managerId) ?? [])];
@@ -55,7 +58,9 @@ export function orgTree<T extends Reporting>(employees: T[], sortKey: (e: T) => 
   const children = new Map<number, T[]>();
   for (const e of employees) {
     if (e.managerId != null && byId.has(e.managerId) && e.managerId !== e.id) {
-      children.set(e.managerId, [...(children.get(e.managerId) ?? []), e]);
+      const list = children.get(e.managerId);
+      if (list) list.push(e);
+      else children.set(e.managerId, [e]);
     }
   }
   const placed = new Set<number>();

@@ -12,7 +12,7 @@ import { AuthService } from './services/auth.service';
 import { TruncateLimit } from './shared/directives/truncate.directive';
 import { ImageLoaderConfig } from '@angular/common';
 import { environment } from 'src/environments/environment';
-import { demoBackendInterceptor } from './demo/demo-backend';
+import { lazyDemoBackendInterceptor } from './demo/demo-interceptor';
 
 export const imageLoader = (config: ImageLoaderConfig) => {
   return config.loaderParams?.['src'];
@@ -38,7 +38,7 @@ export const appConfig: ApplicationConfig = {
         authInterceptor,
         employeePermissionsInterceptor,
         // Last, so the interceptors above still see every request and response.
-        ...(environment.demo ? [demoBackendInterceptor] : []),
+        ...(environment.demo ? [lazyDemoBackendInterceptor] : []),
       ]),
     ),
     { provide: TitleStrategy, useClass: HrmsTitleStrategy },

@@ -6,7 +6,7 @@ import { finalize } from 'rxjs';
 
 import { AuthService } from '../services/auth.service';
 import { AuthLayoutComponent } from '../shared/components/auth-layout.component';
-import { DEMO_ACCOUNTS, DEMO_PASSWORD } from '../demo/demo-data';
+import { DEMO_ACCOUNTS, DEMO_PASSWORD } from '../demo/demo-accounts';
 import { environment } from 'src/environments/environment';
 
 @Component({
