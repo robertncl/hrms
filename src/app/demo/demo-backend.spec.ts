@@ -341,6 +341,38 @@ describe('DemoBackend', () => {
     const aWorkingDay = nextWorkingDay(daysFromToday(30), 'London');
     const OUTSIDE_TEAM = '403 You can only do this for people who report to you.';
 
+    describe('time off privacy', () => {
+      const requests = () => request(http.get<TimeOffRequest[]>('/time-off-requests'));
+      const byId = (rows: TimeOffRequest[], id: number) => rows.find((r) => r.id === id);
+
+      it("should keep other people's comments and declined requests from an employee", async () => {
+        await signIn('employee@acme.com');
+        const rows = await requests();
+        // Charlotte's own request, comment and all.
+        expect(byId(rows, 13)?.comment).toBe("Cousin's wedding in Lyon");
+        // Everyone else's: who is away and when, never why.
+        expect(byId(rows, 2)).toEqual(jasmine.objectContaining({ employeeId: 9, status: 'Approved' }));
+        expect(rows.filter((r) => r.employeeId !== 15).some((r) => 'comment' in r)).toBeFalse();
+        expect(byId(rows, 8)).toBeUndefined();
+        await expectError(request(http.get('/time-off-requests/8')), 404);
+      });
+
+      it('should show a lead the comments of the people they approve for, and only theirs', async () => {
+        await signIn('lead@acme.com');
+        const rows = await requests();
+        expect(byId(rows, 4)?.comment).toBe('Hiking week');
+        expect(byId(rows, 8)?.comment).toBe('Conference — overlaps release');
+        expect(byId(rows, 7)).toBeDefined();
+        expect('comment' in byId(rows, 7)!).toBeFalse();
+      });
+
+      it('should show HR everything', async () => {
+        const rows = await requests();
+        expect(rows.length).toBe(seed['time-off-requests'].length);
+        expect(byId(rows, 7)?.comment).toBe('Wedding and honeymoon');
+      });
+    });
+
     describe('a team lead, who acts only for their own reporting line', () => {
       // Olivia (1) leads Liam (2) directly and Henry (18) through Evelyn (17).
       // Ava (3) and Harper (13) report to Sophia.

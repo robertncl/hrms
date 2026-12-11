@@ -489,7 +489,18 @@ export class DemoBackend {
         if (collection === 'benefit-elections' || collection === 'special-enrollments') {
             return row['employeeId'] === account.employeeId || permissionsFor(account.role).ManageBenefits;
         }
+        if (collection === 'time-off-requests') {
+            // Who is away (or asking to be) is shared for planning; a declined request isn't.
+            return row['status'] !== 'Rejected' || this.decidesLeave(account, row['employeeId']);
+        }
         return true;
+    }
+
+    /** Whether `account` sees all of `employeeId`'s time off: their own, or as someone who approves it. */
+    private decidesLeave(account: DemoAccount, employeeId: unknown): boolean {
+        if (account.employeeId !== undefined && employeeId === account.employeeId) return true;
+        return permissionsFor(account.role).ApproveTimeOff
+            && typeof employeeId === 'number' && inScope(this.scope(account), employeeId);
     }
 
     /** HR sees every survey; everyone else the ones opened for them. */
@@ -836,6 +847,12 @@ export class DemoBackend {
                 responseCount: this.db['survey-responses'].filter(r => r.surveyId === survey.id).length,
                 eligible: this.audienceOf(survey),
             };
+        }
+        if (collection === 'time-off-requests' && !this.decidesLeave(account, row['employeeId'])) {
+            // A comment is often the reason ("hospital appointment"): it is for the
+            // person and whoever approves their leave, not the whole company.
+            const { comment: _, ...request } = row;
+            return structuredClone(request);
         }
         if (collection === 'documents') {
             // The file comes only from /documents/:id/content, never in a listing.
