@@ -62,6 +62,19 @@ describe('AuthService', () => {
     expect(service.isAuth$.getValue()).toBe(false);
   });
 
+  it('should sign out locally even when the logout request fails', () => {
+    sessionStorage.setItem('token', 'abc123');
+    service.isAuth$.next(true);
+    let completed = false;
+
+    service.logout().subscribe({ complete: () => (completed = true) });
+    httpMock.expectOne('/api/auth/logout').flush({ message: 'down' }, { status: 503, statusText: 'Unavailable' });
+
+    expect(completed).toBeTrue();
+    expect(sessionStorage.getItem('token')).toBeNull();
+    expect(service.isAuth$.getValue()).toBe(false);
+  });
+
   it('should read the token from sessionStorage via getToken', () => {
     expect(service.getToken()).toBeNull();
 

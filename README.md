@@ -20,6 +20,12 @@ Olivia Bennett and Charlotte Dubois are also people in the directory (Charlotte 
 
 The accounts used to be `admin@hrms.demo` and `lead@hrms.demo`. Signing in with an old address now tells you which `@acme.com` account to use instead. If you registered your own account on the registration page, it signs in as an HR Administrator.
 
+Sign-ins work the way a real API's should:
+
+- **Sessions:** a token is 32 random bytes that the API looks up in its own list of sessions. It says nothing about the account, and the list keeps only a hash of it. A session lasts 12 hours, and signing out ends it at once.
+- **Passwords:** a registered account needs a valid email address and a password of 8 to 128 characters. The demo keeps only a salted PBKDF2-SHA256 hash of the password, never the password itself.
+- **Wrong passwords:** after five wrong passwords for one address, that address can't sign in for five minutes.
+
 ### What each user type is allowed to do
 
 Each user type is a set of permissions (`ROLE_PERMISSIONS` in `src/app/demo/demo-data.ts`). The screens hide whatever a role can't do, and the demo API refuses it with a `403` ("Your role can't approve time off.") in case anything slips through.
@@ -211,7 +217,7 @@ To point the app at a real API instead, set `demo: false` and `apiUrl` in `src/e
 - `/salary-changes` and `/stock-grants`, filterable by `employeeId`, return only the records the caller may see. `/pay-bands` and `/share-prices` are readable by everyone signed in.
 - `GET /leave-balances?employeeId=&year=`, which returns the allowance, days taken, days pending and days remaining per leave type. Without `employeeId` it returns everyone the caller may see: themselves, plus the people they approve time off for. `year` defaults to the current year.
 
-Every data request needs a bearer token from login.
+Every data request needs a bearer token from login. `POST /api/auth/logout` ends that token's session, and a wrong password for the same address five times in a row gets a `429` for the next five minutes.
 
 ## Development server
 

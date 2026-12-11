@@ -45,8 +45,14 @@ export class AuthService {
         return this.http.post('/api/auth/register', credentials);
     }
 
-    logout() {
+    /**
+     * Ends the session on the API, then here. Signing out locally doesn't wait
+     * on the API agreeing: if the call fails, this tab still forgets the token.
+     */
+    logout(): Observable<void> {
         return this.http.post('/api/auth/logout', {}).pipe(
+            map(() => undefined),
+            catchError(() => of(undefined)),
             tap(() => this.clearSession()),
         );
     }

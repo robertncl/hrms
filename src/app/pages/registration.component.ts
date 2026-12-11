@@ -22,11 +22,11 @@ import { AuthLayoutComponent } from '../shared/components/auth-layout.component'
         <div class="field">
           <label for="reg-password">Password</label>
           <input id="reg-password" type="password" name="password" autocomplete="new-password"
-            required [(ngModel)]="credentials.password" aria-describedby="reg-password-hint" />
+            required minlength="8" maxlength="128" [(ngModel)]="credentials.password" aria-describedby="reg-password-hint" />
           <span id="reg-password-hint" class="hint">
             At least 8 characters. A passphrase is easier to remember.
             @if (isDemo) {
-              <strong>This is a demo:</strong> the account is saved unencrypted in this browser, so don't reuse a real password.
+              <strong>This is a demo:</strong> the account is saved in this browser (the password only as a salted hash), but don't reuse a real password.
             }
           </span>
         </div>
@@ -77,6 +77,10 @@ export class RegistrationComponent {
   }
 
   submit() {
+    if (this.credentials.password.length < 8) {
+      this.error.set('Choose a password of at least 8 characters.');
+      return;
+    }
     if (this.credentials.email && this.credentials.password &&
       this.credentials.password === this.credentials.confirmPassword) {
       const { email, password } = this.credentials;
