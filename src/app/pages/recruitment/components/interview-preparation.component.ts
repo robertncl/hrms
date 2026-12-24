@@ -8,7 +8,7 @@ import { daysFromToday } from 'src/app/shared/functions/dates';
   selector: 'app-interview-preparation',
   template: `
     <section class="card stage">
-      <h3>Interview preparation</h3>
+      <h2>Interview preparation</h2>
       @if (workflow.candidate(); as candidate) {
         <p class="muted">Schedule {{ candidate.firstName }}'s interview and pick who will run it.</p>
         <div class="form-grid">

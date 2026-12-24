@@ -61,5 +61,8 @@ export const AUDIT_ENTITY_LABELS: Record<string, string> = {
   'enrollment-windows': 'Enrollment window',
   'benefit-elections': 'Benefit choice',
   'special-enrollments': 'Life-event window',
+  jobs: 'Job',
+  offers: 'Offer',
+  contracts: 'Contract',
   session: 'Sign-in',
 };

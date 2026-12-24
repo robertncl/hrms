@@ -4,6 +4,9 @@ import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { CandidateService } from 'src/app/services/candidate.service';
 import { EmployeeService } from 'src/app/services/employee.service';
+import { CompensationService } from 'src/app/services/compensation.service';
+import { HiringService } from 'src/app/services/hiring.service';
+import { createMockHiring } from 'src/testing/candidate-workflow.mock';
 import { CandidateDetailsComponent } from './candidate-details.component';
 import { Candidate } from 'src/app/infrastructure/types/candidate';
 import { CvEvaluationComponent } from './components/cv-evaluation.component';
@@ -11,7 +14,7 @@ import { InterviewPreparationComponent } from './components/interview-preparatio
 import { InterviewFeedbackComponent } from './components/interview-feedback.component';
 import { RejectionLetterComponent } from './components/rejection-letter.component';
 import { OnboardingPreparationComponent } from './components/onboarding-preparation.component';
-import { CandidateFinalizationComponent } from './components/candidate-finalization.component';
+import { OfferStageComponent } from './components/offer-stage.component';
 
 describe('CandidateDetailsComponent', () => {
   let component: CandidateDetailsComponent;
@@ -35,6 +38,8 @@ describe('CandidateDetailsComponent', () => {
       providers: [
         provideRouter([]),
         { provide: EmployeeService, useValue: { getEmployees: () => of([]) } },
+        { provide: HiringService, useValue: createMockHiring() },
+        { provide: CompensationService, useValue: { getPayBands: () => of([]) } },
         {
           provide: CandidateService,
           useValue: {
@@ -94,9 +99,9 @@ describe('CandidateDetailsComponent', () => {
     expect(component.actionsSection).toBe(OnboardingPreparationComponent);
   });
 
-  it('should select CandidateFinalizationComponent for Approved status with pending offer', () => {
+  it('should select OfferStageComponent for Approved status with pending offer', () => {
     setCandidate(buildCandidate({ status: 'Approved', offerAccepted: false }));
-    expect(component.actionsSection).toBe(CandidateFinalizationComponent);
+    expect(component.actionsSection).toBe(OfferStageComponent);
   });
 
   it('should throw for an unknown status', () => {

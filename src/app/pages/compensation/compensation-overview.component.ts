@@ -430,7 +430,8 @@ export class CompensationOverviewComponent {
     const { employees, changes, bands, grants, prices } = this.loaded();
     const scope = this.access.of(employees);
     return employees
-      .filter((e) => inScope(scope, e.id))
+      // Contract staff are paid a rate, not a salary: see Hiring › Contract staff.
+      .filter((e) => inScope(scope, e.id) && e.employmentType !== 'Contract')
       .map((e) => paySummary(e, changes, bands, grants, prices, this.todayIso))
       .sort((a, b) => `${a.employee.firstName} ${a.employee.lastName}`.localeCompare(`${b.employee.firstName} ${b.employee.lastName}`));
   });

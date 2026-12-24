@@ -1,4 +1,5 @@
 import { Journey, JourneyKind, JourneyTask, TaskOwner, TaskTemplate } from 'src/app/infrastructure/types/journey';
+import { EmploymentType } from 'src/app/infrastructure/types/hiring';
 import { isIsoDate, parseIso, toIsoDate } from './dates';
 
 /** What every joiner goes through, from a fortnight before their first day to the end of probation. */
@@ -29,7 +30,33 @@ export const OFFBOARDING_TEMPLATE: TaskTemplate[] = [
   { title: 'Final pay and untaken leave', owner: 'HR', offset: 7 },
 ];
 
-export const templateFor = (kind: JourneyKind) => (kind === 'Onboarding' ? ONBOARDING_TEMPLATE : OFFBOARDING_TEMPLATE);
+/** Contract staff: ready to work on day one, with no probation, goals or benefits. */
+export const CONTRACT_ONBOARDING_TEMPLATE: TaskTemplate[] = [
+  { title: 'Raise the purchase order', owner: 'HR', offset: -10 },
+  { title: 'Order equipment and set up time-limited accounts', owner: 'HR', offset: -5 },
+  { title: 'Agree the scope of work and what gets delivered', owner: 'Manager', offset: -3 },
+  { title: 'Security and confidentiality briefing', owner: 'HR', offset: 0 },
+  { title: 'Introduce them to the team', owner: 'Manager', offset: 0 },
+  { title: 'Set up accounts and timesheets', owner: 'Employee', offset: 1 },
+  { title: 'Approve the first timesheet', owner: 'Manager', offset: 7 },
+  { title: 'Finish mandatory training', owner: 'Employee', offset: 14 },
+  { title: 'Check delivery against the scope', owner: 'Manager', offset: 30 },
+];
+
+export const CONTRACT_OFFBOARDING_TEMPLATE: TaskTemplate[] = [
+  { title: 'Confirm the end date with them and their agency', owner: 'HR', offset: -14 },
+  { title: 'Plan the handover', owner: 'Manager', offset: -10 },
+  { title: 'Hand over work and documents', owner: 'Employee', offset: -3 },
+  { title: 'Return equipment and badge', owner: 'Employee', offset: 0 },
+  { title: 'Revoke access and accounts', owner: 'HR', offset: 0 },
+  { title: 'Approve the final timesheet', owner: 'Manager', offset: 2 },
+  { title: 'Settle the final invoice and close the purchase order', owner: 'HR', offset: 14 },
+];
+
+export function templateFor(kind: JourneyKind, employmentType: EmploymentType = 'Permanent'): TaskTemplate[] {
+  if (employmentType === 'Contract') return kind === 'Onboarding' ? CONTRACT_ONBOARDING_TEMPLATE : CONTRACT_OFFBOARDING_TEMPLATE;
+  return kind === 'Onboarding' ? ONBOARDING_TEMPLATE : OFFBOARDING_TEMPLATE;
+}
 
 export function offsetDate(date: string, days: number): string {
   const d = parseIso(date);
@@ -38,8 +65,8 @@ export function offsetDate(date: string, days: number): string {
 }
 
 /** The tasks a new journey starts with. */
-export function tasksFor(journey: Pick<Journey, 'id' | 'employeeId' | 'kind' | 'date'>): Omit<JourneyTask, 'id'>[] {
-  return templateFor(journey.kind).map((t) => ({
+export function tasksFor(journey: Pick<Journey, 'id' | 'employeeId' | 'kind' | 'date'>, employmentType?: EmploymentType): Omit<JourneyTask, 'id'>[] {
+  return templateFor(journey.kind, employmentType).map((t) => ({
     journeyId: journey.id,
     employeeId: journey.employeeId,
     title: t.title,

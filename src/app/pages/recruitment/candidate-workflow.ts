@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject, signal } from '@angular/core';
 import { Observable, Subject, finalize, tap } from 'rxjs';
 import { Candidate } from 'src/app/infrastructure/types/candidate';
@@ -18,19 +19,36 @@ export class CandidateWorkflow {
   readonly updated$ = new Subject<Candidate>();
 
   update(changes: Partial<Candidate>): Observable<Candidate> {
+    return this.run((candidate) => this.candidateService.updateCandidate(candidate.id, changes));
+  }
+
+  setChecks(checks: Record<string, boolean>) {
+    this.run(({ id }) => this.candidateService.setChecks(id, checks)).subscribe({ error: () => undefined });
+  }
+
+  hire() {
+    this.run(({ id }) => this.candidateService.hire(id)).subscribe({ error: () => undefined });
+  }
+
+  /** Reads the candidate again after something else, such as their offer, moved them on. */
+  reload() {
+    this.run(({ id }) => this.candidateService.getCandidate(id)).subscribe({ error: () => undefined });
+  }
+
+  private run(request: (candidate: Candidate) => Observable<Candidate>): Observable<Candidate> {
     const candidate = this.candidate();
     if (!candidate) {
       throw new Error('No candidate loaded');
     }
     this.saving.set(true);
     this.error.set('');
-    return this.candidateService.updateCandidate(candidate.id, changes).pipe(
+    return request(candidate).pipe(
       tap({
         next: (updated) => {
           this.candidate.set(updated);
           this.updated$.next(updated);
         },
-        error: () => this.error.set('The change could not be saved. Please try again.'),
+        error: (error: HttpErrorResponse) => this.error.set(error.error?.message ?? 'The change could not be saved. Please try again.'),
       }),
       finalize(() => this.saving.set(false)),
     );
