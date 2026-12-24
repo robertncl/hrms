@@ -3,7 +3,10 @@ import { Goal, Rating, Review, ReviewCycle, ReviewPart } from '../infrastructure
 import { toIsoDate } from '../shared/functions/dates';
 
 /** Stored without the derived stage. */
-export type StoredReview = Omit<Review, 'stage'>;
+export type StoredReview = Omit<Review, 'stage'> & {
+    /** Unshared manager's sides, by the email of whoever is writing each. Never sent to anyone else. */
+    managerDrafts?: Record<string, ReviewPart>;
+};
 
 export type PerformanceData = {
     goals: Goal[];

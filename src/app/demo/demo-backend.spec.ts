@@ -1250,6 +1250,37 @@ describe('DemoBackend', () => {
         expect((await request(http.get<Review>(`/reviews/${id}`))).manager?.rating).toBe(4);
       });
 
+      it("should keep a manager's draft from every other reviewer, and let each keep their own", async () => {
+        const id = backend['db'].reviews.find(r => r.employeeId === 2 && r.cycleId === 2)!.id;
+        const draft = (highlights: string) => ({ manager: { rating: 2, highlights, growth: '' } });
+        await signIn('lead@acme.com');
+        await request(http.patch(`/reviews/${id}`, draft('From Olivia')));
+
+        await signIn('admin@acme.com');
+        const seen = await request(http.get<Review>(`/reviews/${id}`));
+        expect(seen.manager).toBeUndefined();
+        expect(JSON.stringify(seen)).not.toContain('Olivia');
+        await request(http.patch(`/reviews/${id}`, draft('From Alex')));
+        expect((await request(http.get<Review>(`/reviews/${id}`))).manager!.highlights).toBe('From Alex');
+
+        await signIn('lead@acme.com');
+        expect((await request(http.get<Review>(`/reviews/${id}`))).manager!.highlights).toBe('From Olivia');
+        await request(http.patch(`/reviews/${id}`, { manager: { rating: 4, highlights: 'Good', growth: 'More' }, submit: true }));
+
+        await signIn('admin@acme.com');
+        const shared = await request(http.get<Review>(`/reviews/${id}`));
+        expect(shared.manager!.highlights).toBe('Good');
+        expect(JSON.stringify(backend['db'].reviews)).not.toContain('From Alex');
+      });
+
+      it('should leave a draft saved before drafts had authors to the reviewer', async () => {
+        const review = backend['db'].reviews.find(r => r.employeeId === 2 && r.cycleId === 2)!;
+        review.manager = { highlights: 'Old draft', growth: '' };
+        expect((await request(http.get<Review>(`/reviews/${review.id}`))).manager).toBeUndefined();
+        await signIn('lead@acme.com');
+        expect((await request(http.get<Review>(`/reviews/${review.id}`))).manager!.highlights).toBe('Old draft');
+      });
+
       it("should keep a person's draft self review from their reviewer", async () => {
         await signIn('employee@acme.com');
         await patch(reviewOf(15).id, { self: { ...answers, highlights: 'Draft' } });

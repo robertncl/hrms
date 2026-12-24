@@ -975,8 +975,15 @@ export class DemoBackend {
         }
         const copy = structuredClone(row);
         if (collection === 'reviews') {
-            const review = copy as unknown as Review;
+            const { managerDrafts, ...stored } = copy as unknown as StoredReview & Row;
+            const review = stored as unknown as Review;
             review.stage = reviewStage(review);
+            if (review.manager && !review.manager.submittedAt && !this.reviews(account, review)) {
+                // Drafts saved before they were kept per author belong to the reviewer.
+                delete review.manager;
+            }
+            const draft = managerDrafts?.[account.email];
+            if (draft && !review.manager?.submittedAt) review.manager = draft;
             // The person sees their manager's side once it is shared; everyone
             // else sees their self review once it is submitted. Drafts stay private.
             if (row['employeeId'] === account.employeeId) {
@@ -984,6 +991,7 @@ export class DemoBackend {
             } else if (!review.self?.submittedAt) {
                 delete review.self;
             }
+            return review;
         }
         if (collection === 'employees') {
             // Phone and personal email are for HR and the person themselves.
@@ -1285,7 +1293,14 @@ export class DemoBackend {
             }
             const problem = reviewPartProblem(body['manager'] as Partial<ReviewPart>, submit);
             if (problem) return fail(422, problem);
-            review.manager = part(body['manager'] as Partial<ReviewPart>);
+            const side = part(body['manager'] as Partial<ReviewPart>);
+            if (submit) {
+                review.manager = side;
+                delete review.managerDrafts;
+            } else {
+                // One draft per author: HR and a lead can both have one, and neither sees or overwrites the other's.
+                review.managerDrafts = { ...review.managerDrafts, [account.email]: side };
+            }
         } else if (body['acknowledge'] === true) {
             if (!isSelf) return fail(403, 'Only the person being reviewed acknowledges it.');
             if (!review.manager?.submittedAt) return fail(409, 'There is nothing to acknowledge until the review is shared.');
@@ -1295,6 +1310,13 @@ export class DemoBackend {
             return fail(400, 'Send one step: self, manager or acknowledge.');
         }
         return ok(this.view('reviews', review, account));
+    }
+
+    /** Whether `account` is the reviewer named on a review, or HR where there is none. */
+    private reviews(account: DemoAccount, review: Pick<Review, 'reviewerId'>): boolean {
+        return review.reviewerId === undefined
+            ? permissionsFor(account.role).ManagePerformance
+            : review.reviewerId === account.employeeId;
     }
 
     /** Who asked for a salary change: HR's are recorded as decided, a lead's wait for HR. */
