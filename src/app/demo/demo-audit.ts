@@ -10,7 +10,11 @@ export const AUDIT_LIMIT = 2000;
 /** Never written to the log, whatever the record. */
 const SECRET_FIELDS = new Set(['password', 'passwordHash', 'content', 'token', 'respondents', 'dependants']);
 /** Worked out by the API rather than stored, or bookkeeping that would only add noise. */
-const NOISE_FIELDS = new Set(['id', 'isAvailable', 'stage', 'updatedAt', 'updatedBy', 'decidedAt', 'decidedBy', 'proposedAt', 'proposedBy', 'startedAt', 'startedBy', 'doneAt', 'doneBy']);
+const NOISE_FIELDS = new Set(['id', 'isAvailable', 'stage', 'updatedAt', 'updatedBy', 'decidedAt', 'decidedBy', 'proposedAt', 'proposedBy', 'startedAt', 'startedBy', 'doneAt', 'doneBy', 'createdAt', 'createdBy', 'approvedAt', 'approvedBy', 'sentAt', 'answeredAt', 'candidateName']);
+/** How an offer's step reads in the log. */
+const OFFER_VERBS: Record<string, string> = {
+  Draft: 'Returned', 'Awaiting approval': 'Submitted', Approved: 'Approved', Sent: 'Sent', Accepted: 'Recorded acceptance of', Declined: 'Recorded refusal of', Withdrawn: 'Withdrew',
+};
 const MAX_CHANGES = 15;
 const MAX_VALUE = 120;
 
@@ -36,6 +40,9 @@ const NOUNS: Record<string, string> = {
   'enrollment-windows': 'enrollment window',
   'benefit-elections': 'benefit choice',
   'special-enrollments': 'life-event window',
+  jobs: 'job',
+  offers: 'offer',
+  contracts: 'contract',
 };
 
 /** A field's value as short text. */
@@ -54,8 +61,10 @@ export function diffRows(before: Row | undefined, after: Row | undefined): Audit
   const changes: AuditChange[] = [];
   for (const field of fields) {
     if (SECRET_FIELDS.has(field) || NOISE_FIELDS.has(field)) continue;
-    const from = auditValue(before?.[field]);
-    const to = auditValue(after?.[field]);
+    // Checks are kept with who did each and when; which ones are done is what changed.
+    const read = (row: Row | undefined) => auditValue(field === 'checks' && row?.[field] ? Object.keys(row[field] as object) : row?.[field]);
+    const from = read(before);
+    const to = read(after);
     if (from !== to) changes.push({ field, ...(from !== undefined ? { from } : {}), ...(to !== undefined ? { to } : {}) });
   }
   return changes.slice(0, MAX_CHANGES);
@@ -78,6 +87,10 @@ function label(collection: string, row: Row | undefined): string | undefined {
     case 'projects':
     case 'review-cycles':
       return row['name'] ? `“${row['name']}”` : undefined;
+    case 'jobs':
+      return row['title'] ? `“${row['title']}”` : undefined;
+    case 'offers':
+      return row['candidateName'] ? `to ${row['candidateName']}` : undefined;
     case 'surveys':
       return row['title'] ? `“${row['title']}”` : undefined;
     case 'benefit-plans':
@@ -111,7 +124,7 @@ export function describeChange(
   if (!row) return null;
   const employeeId = collection === 'employees' ? row.id : typeof row['employeeId'] === 'number' ? (row['employeeId'] as number) : undefined;
   const person = fullName(people.find((p) => p.id === employeeId));
-  const forWhom = collection !== 'employees' && person ? ` for ${person}` : '';
+  const forWhom = collection !== 'employees' && collection !== 'offers' && person ? ` for ${person}` : '';
   const noun = NOUNS[collection] ?? collection;
   const name = label(collection, row);
   const what = `${noun}${name ? ` ${name}` : ''}${forWhom}`;
@@ -150,6 +163,9 @@ export function describeChange(
   const status = changes.find((c) => c.field === 'status');
   if (status && (collection === 'time-off-requests' || collection === 'salary-changes')) {
     verb = status.to === 'Approved' ? 'Approved' : status.to === 'Rejected' ? 'Declined' : verb;
+  }
+  if (collection === 'offers' && status) {
+    verb = OFFER_VERBS[status.to ?? ''] ?? verb;
   }
   if (collection === 'surveys' && status) {
     verb = status.to === 'Open' ? 'Opened' : status.to === 'Closed' ? 'Closed' : verb;

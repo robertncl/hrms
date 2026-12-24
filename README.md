@@ -12,7 +12,7 @@ ACME People runs as a self-contained demo: an in-browser mock API (`src/app/demo
 | --- | --- | --- | --- |
 | `admin@acme.com` | Alex Morgan | HR Administrator | Everything, including changing private details, pay and equity, and removing people. |
 | `lead@acme.com` | Olivia Bennett | Team Lead | For the people who report to her, directly or through another manager: approves time off, assigns training, writes performance reviews and sets goals, sees pay and equity and proposes salary changes for HR to decide, and edits their job title, department, role, level, location and manager, but not their private details. Also runs hiring. Can't add or remove people or change the course catalog. |
-| `recruiter@acme.com` | Priya Shah | Recruiter | Runs the hiring board, adds new hires to People, and runs onboarding and offboarding. Can't edit or remove people, approve time off or assign training. |
+| `recruiter@acme.com` | Priya Shah | Recruiter | Runs hiring (jobs, candidates and offers, which HR approves), adds new hires to People, and runs onboarding and offboarding. Can't edit or remove people, approve time off or assign training. |
 | `learning@acme.com` | Jordan Ellis | Learning Coordinator | Owns the course catalog and assigns training to anyone. Read-only everywhere else, with no access to Hiring. |
 | `employee@acme.com` | Charlotte Dubois | Employee | Self-service: books and withdraws her own time off, sees her own leave balances, pay and equity, keeps her own goals, writes her self review, records progress on her own training, and sees her own private details. Read-only directory, no Hiring. |
 
@@ -38,7 +38,7 @@ Each user type is a set of permissions (`ROLE_PERMISSIONS` in `src/app/demo/demo
 | Edit name, work email, phone and personal email (`EditEmployeePrivateDetails`) | ✓ | | | | |
 | Remove people (`DeleteEmployee`) | ✓ | | | | |
 | Approve, decline and book time off for other people (`ApproveTimeOff`) | ✓ | ✓ | | | |
-| Use the hiring board (`ManageHiring`) | ✓ | ✓ | ✓ | | |
+| Hire: jobs, candidates and offers (`ManageHiring`) | ✓ | ✓ | ✓ | | |
 | Assign training and track other people's progress (`AssignTraining`) | ✓ | ✓ | | ✓ | |
 | Create, edit and delete courses (`ManageCourses`) | ✓ | | | ✓ | |
 | Act for anyone in the company, not only your own reports (`OrgWideAccess`) | ✓ | | | ✓ | |
@@ -67,6 +67,8 @@ Leave is counted in working days: weekends and the public holidays of the person
 | Personal (`Other`) | 3 |
 | Maternity and paternity leave | No limit |
 
+Contract staff have no allowance: they can book unpaid time off (`Other`) only.
+
 Someone who joins part-way through a year gets a proportional share for that year. What is left is the allowance less approved days and days still waiting for a decision. The Time off page shows your own balances and what a request would cost before you send it, and a profile shows that person's balances to them, their lead and HR. The API refuses a booking or an approval that would go over the balance with a `422` that says how many days are left.
 
 ### Org chart
@@ -84,6 +86,17 @@ People › Performance is for goals all year round and reviews when a cycle is o
 
 The rules are in `src/app/shared/functions/performance.ts`.
 
+### Hiring, offers and contract staff
+
+Hiring has three pages: Candidates (the board), Jobs and Contract staff.
+
+- **Jobs** say what is being hired for: permanent or contract, how many people, where, and who they report to. Candidates are added to an open job. A job fills itself when its last opening is taken.
+- **Offers** go draft → waiting for HR → approved → sent → accepted or declined. Permanent offers have a salary, checked against the pay band, and a probation period. Contract offers have an end date (at most 24 months), a day or hourly rate, and whether the person comes through an agency, their own company or directly. Anyone hiring writes them; only HR (`ManageCompensation`) approves them, or returns them with a reason, and what HR submits is approved at once. Terms can't change after approval: withdraw the offer and write another. A sent offer expires after its answer date.
+- **Joining:** once they accept, the pre-start checks (different for permanent and contract) are ticked off and kept with who did them. Then **Add to People** creates the employee record, their salary or contract, and their onboarding checklist in one step.
+- **Contract staff** have a contract in place of a salary, and no equity, benefits, reviews or paid leave. HR extends a contract, which adds a new term and keeps the old ones, or whoever runs onboarding starts their offboarding on the last day. Home flags contracts with 30 days or less to run. Rates are visible to whoever may see the person's pay.
+
+The app doesn't send offers: copy the letter from the offer, send it, then mark it as sent. The rules are in `src/app/shared/functions/hiring.ts`.
+
 ### Onboarding and offboarding
 
 People › Onboarding holds a checklist for everyone joining or leaving. Each task is due a number of days before or after their first (or last) day and falls to one owner:
@@ -92,7 +105,7 @@ People › Onboarding holds a checklist for everyone joining or leaving. Each ta
 - **Manager:** done by anyone above the person in the reporting line.
 - **The person themselves:** only they can tick these.
 
-Onboarding runs from sending the contract a fortnight before day one to the 90-day review; offboarding from confirming the last day in writing to final pay. Adding someone to People with a start date (as the Recruiter does when a hire is onboarded) starts their onboarding by itself. A journey finishes when its last task is ticked, and reopens if one is unticked. Only one of each kind can run for a person at a time.
+Contract staff have shorter checklists of their own, such as raising the purchase order and approving the final timesheet. For permanent staff, onboarding runs from sending the contract a fortnight before day one to the 90-day review; offboarding from confirming the last day in writing to final pay. Adding someone to People with a start date (as the Recruiter does when a hire is onboarded) starts their onboarding by itself. A journey finishes when its last task is ticked, and reopens if one is unticked. Only one of each kind can run for a person at a time.
 
 Home lists your tasks due within a week, or late, under a Tasks tab (whoever runs journeys sees HR's tasks there), and a profile shows the journey under way. The checklists come from the templates in `src/app/shared/functions/journeys.ts`.
 
@@ -170,21 +183,24 @@ Dates are relative to today, so the demo always looks current.
 - **People:** 18 people in four departments and two reporting lines. Engineering reports to Olivia Bennett, as does Delivery, where Evelyn Kim manages Henry Silva. Design and Quality report to Sophia Lindqvist. Each person has a job title, department, role, level, location (London, Lisbon, Berlin or remote), start date, manager, work email, phone and personal email. Charlotte Dubois joined six weeks ago and is the newest, so her first-year leave allowance is a part of the full one.
 - **Away today:** Noah Kowalski (vacation), Isabella Rossi (sick) and Benjamin Haddad (paternity leave).
 - **Time off:** six requests are waiting for approval. Four are from Olivia's reporting line, including Charlotte's, and two from Sophia's. One is declined, and the rest are approved in the past or ahead.
-- **Hiring:** 10 candidates across the board: three in CV screening, two being scheduled, two waiting on interview feedback, one with an offer out, one onboarding and one rejected.
+- **Hiring:** eight jobs, two of them contract and one a draft. 11 candidates: three in CV screening, two being scheduled, two waiting on interview feedback, two at offer (Kenji Watanabe's, above the band, waits for HR; Ines Carvalho has a contract offer to answer), one onboarding and one rejected.
+- **Contract staff:** Mason Tanaka, on a second contract that ends in 24 days.
 - **Learning:** 8 courses, of which three are mandatory (welcome, security and respect at work). There are about 75 enrollments, three of them overdue (James O'Connor, Isabella Rossi and Charlotte Dubois).
 - **Projects:** four projects and two sub-projects, with their teams.
-- **Performance:** a closed mid-year check-in with everyone's reviews acknowledged, and an open year-end review. Charlotte hasn't written her self review yet; Liam Chen, Noah Kowalski and Amelia García have, so theirs wait on Olivia. Lucas Moreau's and Henry Silva's are shared, and Ava Patel and Mia Okafor have acknowledged theirs. 11 people have goals, some at risk.
+- **Performance:** a closed mid-year check-in with all reviews acknowledged, and an open year-end review. Charlotte hasn't written her self review yet; Liam Chen, Noah Kowalski and Amelia García have, so theirs wait on Olivia. Lucas Moreau's and Henry Silva's are shared, and Ava Patel and Mia Okafor have acknowledged theirs. 11 people have goals, some at risk.
 - **Onboarding:** Charlotte is six weeks in, with her mandatory training task overdue and her 90-day review ahead. Harper Nguyen's onboarding is finished. Elijah Schmidt leaves in just over two weeks, so Olivia's handover tasks are due this week.
-- **Benefits:** seven plans and next year's open enrollment, open now. Everyone has last year's choices; Olivia covers her family, and Liam and Benjamin cover a partner or child. Four people have already chosen for next year. Charlotte hasn't chosen dental or vision.
+- **Benefits:** seven plans and next year's open enrollment, open now. All permanent staff have last year's choices; Olivia covers her family, and Liam and Benjamin cover a partner or child. Four people have already chosen for next year. Charlotte hasn't chosen dental or vision.
 - **Surveys:** a closed Q3 pulse (14 answers), an open Q4 pulse that Olivia and Charlotte haven't answered yet, and a draft for Engineering. Delivery is the least happy team.
 - **Documents:** three company policies, two of them to acknowledge (the code of conduct is new, so most people still owe it). Everyone has an employment contract; Charlotte also has two payslips and a passport scan that expires in 24 days.
-- **Pay:** everyone has a hire salary and up to three yearly reviews on 1 April. Lucas Moreau and Mia Okafor (Lisbon) are paid below their bands and Benjamin Haddad above his. Two raises are waiting for HR: Olivia's for Liam Chen and Sophia's for Mia; Olivia's earlier one for Ethan Novak was declined.
+- **Pay:** all permanent staff have a hire salary and up to three yearly reviews on 1 April. Lucas Moreau and Mia Okafor (Lisbon) are paid below their bands and Benjamin Haddad above his. Two raises are waiting for HR: Olivia's for Liam Chen and Sophia's for Mia; Olivia's earlier one for Ethan Novak was declined.
 - **Equity:** 14 grants. Most long-serving people have options at the share price of the day they joined, and some have exercised part of them. Charlotte has RSUs and Harper Nguyen options that haven't reached their cliff, and Olivia has an RSU refresher. The share price has risen from $0.85 to $9.40 over five valuations.
 
 ### Things to try
 
 - **As the Team Lead,** approve Charlotte's request from Home. Then open a developer's profile and change their location: the private fields are locked. Open a designer's profile and there is nothing to edit or approve: they report to Sophia. Under People › Compensation, propose a raise for Noah Kowalski and watch the dialog show the raise and where it lands in his band.
-- **As the Recruiter,** move a candidate through the board, then create Nora Fitzgerald's employee record from onboarding. She is enrolled in the mandatory courses automatically.
+- **As the Recruiter,** move a candidate through the board, then finish Nora Fitzgerald's pre-start checks and add them to People. The salary, onboarding checklist and mandatory courses follow by themselves.
+- **As the HR Administrator,** approve Kenji's offer from Home, or return it with a reason. Then extend Mason Tanaka's contract under Hiring › Contract staff.
+- **As the Recruiter,** record that Ines Carvalho accepted, and compare the contract checks and checklist with Nora's.
 - **As the Learning Coordinator,** create a course and assign it to the overdue people.
 - **As the Employee,** open People › Your pay to see Charlotte's salary and her RSUs waiting on their cliff. Book time off (it can only be for Charlotte) and watch the form count working days against what she has left; ask for more than that and it won't send. Withdraw the request, and log a module on her overdue security course.
 - **As the Employee,** open People › Performance, save a draft of Charlotte's self review, then submit it. Sign in as the Team Lead and it is waiting on Home.
@@ -210,6 +226,8 @@ To point the app at a real API instead, set `demo: false` and `apiUrl` in `src/e
 - `GET /api/auth/session`, which returns the signed-in user and their current permissions. The app calls it at startup, so a role change takes effect without signing out, and an expired session sends you back to sign in.
 - `/employees`. A record that makes no sense gets a `422` saying why: a missing name, an unknown role or department, or a manager who isn't in People or already reports to them. When someone is removed, their reports move up to that person's manager, and their id is never used again.
 - `/projects`, readable by everyone signed in; only HR (`EditEmployeeGeneralDetails` with `OrgWideAccess`) creates, changes or removes them.
+- `/jobs`, `/candidates` and `/offers`, for `ManageHiring`. An offer moves with `PATCH /offers/:id` and `{ action, reason? }`, where `action` is `submit`, `approve`, `return`, `send`, `accept`, `decline` or `withdraw`; its terms change only while it's a draft. `PATCH /candidates/:id` with `{ checks: { [name]: boolean } }` ticks pre-start checks, and `POST /candidates/:id/hire` adds them to People.
+- `/contracts`, filterable by `employeeId`, without the rate for callers who may not see that person's pay. `POST /contracts` with `{ employeeId, endDate, rate, rateUnit }` extends one (`ManageCompensation`).
 - `/courses` and `/enrollments` for learning, filterable by `courseId` and `employeeId`. The API derives each enrollment's `status` and `progress` from `completedModules`, returns enrollments only for the caller and the people they assign training to, and gives each course an `enrolledCount` and `completedCount` for everyone.
 - `/benefit-plans` and `/enrollment-windows` (everyone reads; `ManageBenefits` writes), and `/benefit-elections` and `/special-enrollments`, returned only to the person and HR. A choice is `POST /benefit-elections`; the API sets its start date and reason from whichever window is open.
 - `/surveys` (drafts for `ManageSurveys` only), `POST /surveys/:id/responses` with `{ answers }`, and `GET /surveys/:id/results`, which returns totals only.

@@ -15,7 +15,7 @@ import { QueueItem, QueueKind, countByKind } from './home/decision-queue';
 import { WeekBar, nextWeekBars, nextWeekDays, nextWeekRange } from './home/week-strip';
 
 const POSITIONS: Employee['position'][] = ['Developer', 'Designer', 'QA', 'Manager'];
-const PIPELINE_STAGES = ['CV evaluation', 'Interview preparation', 'Interview Feedback', 'Offer sent', 'Onboarding'];
+const PIPELINE_STAGES = ['CV evaluation', 'Interview preparation', 'Interview Feedback', 'Offer', 'Onboarding'];
 const PIPELINE_LABELS = ['New', 'Interview', 'Feedback', 'Offer', 'Onboarding'];
 const VISIBLE_QUEUE = 6;
 

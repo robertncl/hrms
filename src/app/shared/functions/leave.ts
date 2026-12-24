@@ -150,10 +150,11 @@ export type LeaveBalance = {
   remaining: number;
 };
 
-type Person = Pick<Employee, 'id' | 'startDate' | 'location'>;
+type Person = Pick<Employee, 'id' | 'startDate' | 'location' | 'employmentType'>;
 
-/** One balance per tracked leave type for `year`. Declined requests cost nothing. */
+/** One balance per tracked leave type for `year`. Declined requests cost nothing. Contract staff have no allowance, so no balances. */
 export function leaveBalances(employee: Person, requests: TimeOffRequest[], year: number): LeaveBalance[] {
+  if (employee.employmentType === 'Contract') return [];
   const own = requests.filter((request) => request.employeeId === employee.id && request.status !== 'Rejected');
   return TRACKED_LEAVE_TYPES.map((type) => {
     const days = (status: TimeOffRequest['status']) =>
@@ -183,6 +184,9 @@ export function leaveProblem(
   if (range) return range;
   if (workingDays(request.startDate, request.endDate, employee.location) === 0) {
     return 'Those dates are all weekends or public holidays, so no leave is needed.';
+  }
+  if (employee.employmentType === 'Contract') {
+    return request.type === 'Other' ? null : 'Contract staff have no paid leave. Book unpaid time away as Other.';
   }
   if (!(request.type in LEAVE_ENTITLEMENTS)) return null;
 

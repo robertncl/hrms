@@ -11,6 +11,8 @@ import {
   midnight,
   parseDay,
 } from 'src/app/shared/functions/absence';
+import { CONTRACT_NOTICE_DAYS } from 'src/app/infrastructure/types/hiring';
+import { daysUntil, toIsoDate } from 'src/app/shared/functions/dates';
 import { workingDays } from 'src/app/shared/functions/leave';
 import { inScope, scopeOf } from 'src/app/shared/functions/org';
 import { SalaryChange } from 'src/app/infrastructure/types/compensation';
@@ -126,7 +128,54 @@ function timeOffItems(
     });
 }
 
-function hiringItems(candidates: Candidate[], employees: Employee[], today: Date): QueueItem[] {
+/** What someone has to do about an offer now, or null while it is with somebody else. */
+function offerStep(candidate: Candidate, canDecidePay: boolean, today: Date): { what: string; primary: string; tag?: string } | null {
+  switch (candidate.offerStatus) {
+    case 'Draft':
+      return { what: 'Offer in draft', primary: 'Finish offer' };
+    case 'Awaiting approval':
+      return canDecidePay ? { what: 'Offer to approve', primary: 'Review' } : null;
+    case 'Approved':
+      return { what: 'Offer approved', primary: 'Send offer' };
+    case 'Sent':
+      // Worth a nudge in its last two days, not before.
+      return candidate.offerExpiresAt && daysUntil(candidate.offerExpiresAt, toIsoDate(today)) <= 2
+        ? { what: 'Offer needs an answer', primary: 'Chase' } : null;
+    case 'Expired':
+      return { what: 'Offer expired', primary: 'Decide', tag: 'Expired' };
+    case 'Declined':
+      return { what: 'Offer declined', primary: 'Decide' };
+    default:
+      return { what: 'Offer to write', primary: 'Write offer' };
+  }
+}
+
+/** Contracts about to run out, unless the person's offboarding is already under way. */
+function contractItems(employees: Employee[], journeys: Journey[], today: Date): QueueItem[] {
+  const todayIso = toIsoDate(today);
+  const leaving = new Set(journeys.filter((j) => j.kind === 'Offboarding' && j.status !== 'Cancelled').map((j) => j.employeeId));
+  return employees
+    .filter((e) => e.contractEndsAt && !leaving.has(e.id) && daysUntil(e.contractEndsAt, todayIso) <= CONTRACT_NOTICE_DAYS)
+    .map((e) => {
+      const days = daysUntil(e.contractEndsAt!, todayIso);
+      const urgent = days <= 7;
+      return {
+        id: `contract-${e.id}`,
+        kind: 'hiring' as const,
+        name: `${e.firstName} ${e.lastName}`,
+        what: days < 0 ? 'Contract has ended' : 'Contract ending',
+        note: `${days < 0 ? 'Ended' : 'Last day'} ${formatRange(e.contractEndsAt!, e.contractEndsAt!)}. Extend it, or start offboarding.`,
+        tag: urgent ? (days < 0 ? 'Ended' : days === 0 ? 'Today' : `${days} ${days === 1 ? 'day' : 'days'} left`) : undefined,
+        tone: urgent ? ('danger' as const) : undefined,
+        urgent,
+        primary: 'Decide',
+        secondary: 'Open',
+        link: ['/recruitment/contracts'],
+      };
+    });
+}
+
+function hiringItems(candidates: Candidate[], employees: Employee[], canDecidePay: boolean, today: Date): QueueItem[] {
   const interviewers = new Map(employees.map((e) => [e.id, `${e.firstName} ${e.lastName}`]));
   const todayMs = midnight(today).getTime();
 
@@ -162,15 +211,19 @@ function hiringItems(candidates: Candidate[], employees: Employee[], today: Date
 
     if (candidate.status === 'Approved' && !candidate.offerAccepted && !candidate.employeeId) {
       const rating = candidate.rating;
+      const step = offerStep(candidate, canDecidePay, today);
+      if (!step) continue;
       items.push({
         id: `candidate-offer-${candidate.id}`,
         kind: 'hiring',
         name,
-        what: 'Offer ready',
-        note: `${candidate.level} ${String(candidate.position).toLowerCase()}${rating ? ` · rated ${rating} of 5` : ''}.`,
-        urgent: false,
-        primary: 'Send offer',
-        secondary: 'Review',
+        what: step.what,
+        note: `${candidate.jobTitle ?? `${candidate.level} ${String(candidate.position).toLowerCase()}`}${candidate.employmentType === 'Contract' ? ' · contract' : ''}${rating ? ` · rated ${rating} of 5` : ''}.`,
+        tag: step.tag,
+        tone: step.tag ? ('danger' as const) : undefined,
+        urgent: !!step.tag,
+        primary: step.primary,
+        secondary: 'Open',
         link: ['/recruitment/candidates', candidate.id],
       });
     }
@@ -450,7 +503,8 @@ export function buildDecisionQueue(
     ...(viewer.canApprove
       ? timeOffItems(requests, employees, today).filter((item) => inScope(scope, item.request!.employeeId))
       : []),
-    ...(viewer.canHire ? hiringItems(candidates, employees, today) : []),
+    ...(viewer.canHire ? hiringItems(candidates, employees, !!viewer.canDecidePay, today) : []),
+    ...(viewer.canHire ? contractItems(employees, journeys.journeys, today) : []),
     ...trainingItems(training, courses, employees),
     // Raises others proposed, for the people in HR's scope. Nobody decides their own.
     ...(viewer.canDecidePay

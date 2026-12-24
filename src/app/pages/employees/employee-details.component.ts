@@ -6,6 +6,7 @@ import { Employee } from 'src/app/infrastructure/types/employee';
 import { Project } from 'src/app/infrastructure/types/project';
 import { TimeOffRequest } from 'src/app/infrastructure/types/time-off-request.type';
 import { EmployeeService } from 'src/app/services/employee.service';
+import { ContractCardComponent } from './components/contract-card.component';
 import { ProjectService } from 'src/app/services/project.service';
 import { TimeOffRequestService } from 'src/app/services/time-off-request.service';
 import { AvatarComponent } from 'src/app/shared/components/avatar.component';
@@ -172,6 +173,11 @@ import { PaySummary, STANDING_LABEL, paySummary } from '../compensation/compensa
               <dt>Level</dt><dd>{{ employee.level }}</dd>
               <dt>Email</dt><dd>{{ employee.email }}</dd>
               <dt>Location</dt><dd>{{ employee.location || '—' }}</dd>
+              <dt>Employment</dt>
+              <dd>
+                {{ employee.employmentType ?? 'Permanent' }}
+                @if (employee.contractEndsAt) { <span class="muted">· until {{ longDate(employee.contractEndsAt) }}</span> }
+              </dd>
               <dt>Started</dt>
               <dd>
                 @if (employee.startDate) {
@@ -264,7 +270,11 @@ import { PaySummary, STANDING_LABEL, paySummary } from '../compensation/compensa
             </section>
           }
 
-          @if (pay(); as pay) {
+          @if (employee.employmentType === 'Contract') {
+            @if (employee.contractEndsAt) {
+              <app-contract-card [employeeId]="employee.id" />
+            }
+          } @else if (pay(); as pay) {
             <section class="card" aria-labelledby="pay-title">
               <div class="card-header">
                 <h2 id="pay-title">Pay and equity</h2>
@@ -430,7 +440,7 @@ import { PaySummary, STANDING_LABEL, paySummary } from '../compensation/compensa
     }
   `,
   standalone: true,
-  imports: [NgOptimizedImage, RouterLink, AvatarComponent, ProgressMeterComponent],
+  imports: [NgOptimizedImage, RouterLink, AvatarComponent, ProgressMeterComponent, ContractCardComponent],
 })
 export class EmployeeDetailsComponent implements OnInit {
   private readonly person = signal<Employee | undefined>(undefined);

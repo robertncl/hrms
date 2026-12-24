@@ -3,6 +3,8 @@ import { HttpClient, HttpErrorResponse, HttpHeaders, HttpInterceptorFn, HttpRequ
 import { Observable, firstValueFrom } from 'rxjs';
 import { DemoBackend, demoBackendInterceptor } from './demo-backend';
 import { DEMO_ACCOUNTS, DEMO_PASSWORD, ROLE_PERMISSIONS, createDemoDatabase, daysFromToday, workEmail } from './demo-data';
+import { CONTRACT_OFFBOARDING_TEMPLATE } from '../shared/functions/journeys';
+import { CONTRACTOR_IDS } from './demo-hiring';
 import { ALL_PERMISSION_NAMES } from '../infrastructure/types/permissions';
 import { Employee } from '../infrastructure/types/employee';
 import { Project } from '../infrastructure/types/project';
@@ -25,6 +27,8 @@ describe('DemoBackend', () => {
   let http: HttpClient;
   let backend: DemoBackend;
   const seed = createDemoDatabase();
+  /** Contract staff have no salary, reviews, benefits or leave allowance (see demo-hiring.spec.ts). */
+  const permanentStaff = seed.employees.filter((e) => !CONTRACTOR_IDS.includes(e.id));
 
   /** The session the next request carries, like the app's auth interceptor. */
   let token: string | null = null;
@@ -923,7 +927,7 @@ describe('DemoBackend', () => {
     it('should show people their own balances, and approvers those of the people they decide for', async () => {
       const people = async () => [...new Set((await request(http.get<LeaveBalance[]>('/leave-balances'))).map((b) => b.employeeId))];
 
-      expect((await people()).length).toBe(seed.employees.length);
+      expect((await people()).length).toBe(permanentStaff.length);
 
       await signIn('employee@acme.com');
       expect(await people()).toEqual([15]);
@@ -984,8 +988,8 @@ describe('DemoBackend', () => {
     const OUTSIDE_TEAM = '403 You can only do this for people who report to you.';
 
     describe('seed data', () => {
-      it('should give everyone a salary today, in the currency of where they work', () => {
-        for (const person of seed.employees) {
+      it('should give everyone permanent a salary today, in the currency of where they work', () => {
+        for (const person of permanentStaff) {
           const salary = currentSalary(seed['salary-changes'], person.id, today);
           expect(salary).withContext(person.firstName).toBeDefined();
           expect(salary!.currency).withContext(person.firstName).toBe(currencyFor(person.location));
@@ -1015,7 +1019,7 @@ describe('DemoBackend', () => {
 
     describe('who sees whose pay', () => {
       it('should show HR everyone', async () => {
-        expect(ids(await changes()).length).toBe(seed.employees.length);
+        expect(ids(await changes()).length).toBe(permanentStaff.length);
         expect(ids(await grants()).length).toBe(new Set(seed['stock-grants'].map((g) => g.employeeId)).size);
       });
 
@@ -1204,7 +1208,7 @@ describe('DemoBackend', () => {
     describe('seed data', () => {
       it('should give everyone a review in the open cycle, with their manager as reviewer', () => {
         expect(seed['review-cycles'].filter((c) => c.status === 'Open').length).toBe(1);
-        for (const person of seed.employees) {
+        for (const person of permanentStaff) {
           const review = reviewOf(person.id);
           expect(review).withContext(person.firstName).toBeDefined();
           expect(review.reviewerId).withContext(person.firstName).toBe(person.managerId ?? undefined);
@@ -1363,7 +1367,7 @@ describe('DemoBackend', () => {
         expect(started.status).toBe('Open');
         expect(started.startedAt).toBe(daysFromToday(0));
         const created = await reviews(`?cycleId=${started.id}`);
-        expect(created.length).toBe(seed.employees.length);
+        expect(created.length).toBe(permanentStaff.length);
         expect(created.every((r) => r.stage === 'Self review')).toBeTrue();
 
         // Removing the cycle removes its reviews.
@@ -1513,7 +1517,7 @@ describe('DemoBackend', () => {
       it('should start a journey with its checklist, one of each kind at a time', async () => {
         const started = await request(http.post<Journey>('/journeys', { employeeId: 10, kind: 'Offboarding', date: daysFromToday(30), status: 'Completed' }));
         expect(started).toEqual(jasmine.objectContaining({ status: 'Active', startedBy: 'Alex Morgan' }));
-        expect((await tasks(`?journeyId=${started.id}`)).length).toBe(8);
+        expect((await tasks(`?journeyId=${started.id}`)).length).toBe(CONTRACT_OFFBOARDING_TEMPLATE.length);
         expect(await message(request(http.post('/journeys', { employeeId: 10, kind: 'Offboarding', date: daysFromToday(40) }))))
           .toBe('409 Mason already has offboarding under way.');
         expect(await message(request(http.post('/journeys', { employeeId: 10, kind: 'Leaving', date: daysFromToday(40) }))))
@@ -1986,7 +1990,7 @@ describe('DemoBackend', () => {
     it('should show everyone the plans and windows, and choices only to the person and HR', async () => {
       expect((await request(http.get<BenefitPlan[]>('/benefit-plans'))).length).toBe(7);
       expect((await request(http.get<EnrollmentWindow[]>('/enrollment-windows'))).length).toBe(2);
-      expect(new Set((await elections()).map((e) => e.employeeId)).size).toBe(seed.employees.length);
+      expect(new Set((await elections()).map((e) => e.employeeId)).size).toBe(permanentStaff.length);
       await signIn('employee@acme.com');
       expect(new Set((await elections()).map((e) => e.employeeId))).toEqual(new Set([15]));
       await signIn('lead@acme.com');

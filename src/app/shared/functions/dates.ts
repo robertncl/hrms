@@ -44,3 +44,8 @@ export function firstOfNextMonth(date: string): string {
 export function daysFromToday(offset: number, today = new Date()): string {
   return toIsoDate(new Date(today.getFullYear(), today.getMonth(), today.getDate() + offset));
 }
+
+/** Whole days until `date`: 0 today, negative once past. */
+export function daysUntil(date: string, today: string): number {
+  return Math.round((parseIso(date).getTime() - parseIso(today).getTime()) / 86_400_000);
+}
