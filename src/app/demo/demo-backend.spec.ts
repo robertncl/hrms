@@ -1822,6 +1822,20 @@ describe('DemoBackend', () => {
       expect(await message(respond(1, answerAll(open())))).toBe('409 This survey is closed.');
     });
 
+    it('should not keep answers in the order they came', async () => {
+      // Always picking the first position moves the newest answer off the end.
+      spyOn(Math, 'random').and.returnValue(0);
+      const open = backend['db'].surveys.find(s => s.status === 'Open')!;
+      const answers = Object.fromEntries(open.questions.filter(q => q.kind !== 'text').map(q => [q.id, 5]));
+      const count = backend['db']['survey-responses'].length;
+      await signIn('employee@acme.com');
+      await request(http.post(`/surveys/${open.id}/responses`, { answers: { ...answers, comment: 'Newest' } }));
+      const stored = backend['db']['survey-responses'];
+      expect(stored.length).toBe(count + 1);
+      expect(stored.at(-1)!.answers['comment']).not.toBe('Newest');
+      expect(stored.map(r => r.id)).toEqual(stored.map((_, i) => i + 1));
+    });
+
     it('should refuse answers from people the survey is not for', async () => {
       await signIn('admin@acme.com');
       await request(http.patch('/surveys/3', { status: 'Open' }));

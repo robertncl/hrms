@@ -70,9 +70,25 @@ describe('surveys', () => {
     });
 
     it('should leave out any department with fewer than three answers', () => {
-      const results = surveyResults({ id: 1, questions }, many, 18, true);
+      const results = surveyResults({ id: 1, questions }, [...many, response(3, 7, 'Delivery')], 18, true);
       expect(results.byDepartment).toEqual([{ department: 'Design', responses: 3, enps: 33, favourable: 67 }]);
       expect(results.hiddenGroups).toBe(2);
+    });
+
+    it('should also leave out the next smallest department when the hidden answers could be worked out from the rest', () => {
+      // One Delivery answer is hidden: whole survey less Design and Engineering would be exactly that answer.
+      const engineering = [response(4, 8, 'Engineering'), response(4, 8, 'Engineering'), response(4, 8, 'Engineering'), response(4, 8, 'Engineering')];
+      const design = many.slice(0, 3);
+      const results = surveyResults({ id: 1, questions }, [...engineering, ...design, response(1, 2, 'Delivery')], 18, true);
+      expect(results.byDepartment.map((g) => g.department)).toEqual(['Engineering']);
+      expect(results.hiddenGroups).toBe(2);
+    });
+
+    it('should show every department when all are big enough', () => {
+      const engineering = [response(4, 8, 'Engineering'), response(4, 8, 'Engineering'), response(4, 8, 'Engineering')];
+      const results = surveyResults({ id: 1, questions }, [...engineering, ...many.slice(0, 3)], 18, true);
+      expect(results.byDepartment.length).toBe(2);
+      expect(results.hiddenGroups).toBe(0);
     });
 
     it('should show nothing but counts below three answers in all', () => {

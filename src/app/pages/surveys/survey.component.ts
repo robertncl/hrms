@@ -191,7 +191,7 @@ const KIND_LABELS: Record<QuestionKind, string> = { scale: 'Agree 1–5', enps: 
                 </div>
               }
               @if (results.hiddenGroups) {
-                <p class="muted small">{{ results.hiddenGroups }} {{ results.hiddenGroups === 1 ? 'department is' : 'departments are' }} left out for having fewer than {{ threshold }} answers.</p>
+                <p class="muted small">{{ results.hiddenGroups }} {{ results.hiddenGroups === 1 ? 'department is' : 'departments are' }} left out so that no group of fewer than {{ threshold }} answers can be seen or worked out.</p>
               }
               @if (results.comments.length) {
                 <h3>Comments</h3>

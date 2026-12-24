@@ -115,6 +115,24 @@ function overallFavourable(questions: SurveyQuestion[], responses: StoredRespons
 }
 
 /**
+ * The groups too small to report on. When those together still hold fewer
+ * answers than the threshold, the next smallest is left out as well:
+ * otherwise taking the departments shown away from the whole survey's totals
+ * gives back what the hidden one or two people said.
+ */
+function groupsToHide(groups: Map<string, StoredResponse[]>): Set<string> {
+  const smallestFirst = [...groups].sort(([a, x], [b, y]) => x.length - y.length || a.localeCompare(b));
+  const hide = new Set<string>();
+  let answers = 0;
+  for (const [name, group] of smallestFirst) {
+    if (group.length >= ANONYMITY_THRESHOLD && (answers === 0 || answers >= ANONYMITY_THRESHOLD)) break;
+    hide.add(name);
+    answers += group.length;
+  }
+  return hide;
+}
+
+/**
  * Totals for a survey. Nothing is reported for any group under the anonymity
  * threshold; comments come back shuffled, and only when `withComments`.
  */
@@ -130,12 +148,9 @@ export function surveyResults(
   const groups = new Map<string, StoredResponse[]>();
   for (const r of responses) groups.set(r.department ?? 'No department', [...(groups.get(r.department ?? 'No department') ?? []), r]);
   const byDepartment: GroupResult[] = [];
-  let hiddenGroups = 0;
+  const leftOut = groupsToHide(groups);
   for (const [department, group] of [...groups].sort(([a], [b]) => a.localeCompare(b))) {
-    if (group.length < ANONYMITY_THRESHOLD) {
-      hiddenGroups++;
-      continue;
-    }
+    if (leftOut.has(department)) continue;
     const scores = enpsQuestion ? group.map((r) => r.answers[enpsQuestion.id]).filter((v): v is number => typeof v === 'number') : [];
     byDepartment.push({
       department,
@@ -155,7 +170,7 @@ export function surveyResults(
     hidden,
     questions: hidden ? [] : survey.questions.map((q) => questionResult(q, responses)),
     byDepartment: hidden ? [] : byDepartment,
-    hiddenGroups: hidden ? groups.size : hiddenGroups,
+    hiddenGroups: hidden ? groups.size : leftOut.size,
     comments,
   };
 }

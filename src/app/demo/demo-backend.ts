@@ -636,10 +636,12 @@ export class DemoBackend {
                 kept[key] = value;
             }
         }
-        this.db['survey-responses'].push({
-            id: nextId(this.db['survey-responses']), surveyId: survey.id, answers: kept,
+        // Shuffled and renumbered each time: in the order they arrived, the
+        // answers would line up with the audit log's list of who answered when.
+        this.db['survey-responses'] = shuffled([...this.db['survey-responses'], {
+            id: 0, surveyId: survey.id, answers: kept,
             ...(person?.department ? { department: person.department } : {}),
-        });
+        }]).map((response, i) => ({ ...response, id: i + 1 }));
         survey.respondents = [...survey.respondents, account.employeeId].sort((a, b) => a - b);
         // The log says who answered, which isn't secret; it never says what.
         this.audit(account, { action: 'Updated', entity: 'surveys', entityId: survey.id, summary: `Answered survey “${survey.title}”` });
