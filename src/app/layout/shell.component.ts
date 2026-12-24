@@ -2,22 +2,11 @@ import { Component, ElementRef, EnvironmentInjector, computed, inject, signal, v
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { environment } from 'src/environments/environment';
 import { loadDemoBackend } from '../demo/demo-interceptor';
-import { filter, forkJoin, map, of } from 'rxjs';
+import { filter, map } from 'rxjs';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { AuthService } from '../services/auth.service';
-import { CandidateService } from '../services/candidate.service';
-import { CourseService } from '../services/course.service';
-import { EnrollmentService } from '../services/enrollment.service';
-import { CompensationService } from '../services/compensation.service';
-import { PerformanceService } from '../services/performance.service';
-import { JourneyService } from '../services/journey.service';
-import { DocumentService } from '../services/document.service';
-import { SurveyService } from '../services/survey.service';
-import { BenefitsService } from '../services/benefits.service';
-import { EmployeeService } from '../services/employee.service';
+import { HomeDataService } from '../services/home-data.service';
 import { NotificationService } from '../services/notification.service';
-import { TimeOffRequestService } from '../services/time-off-request.service';
-import { buildDecisionQueue } from '../pages/home/decision-queue';
 import { PermissionsService } from '../services/permissions.service';
 import { Permissions } from '../infrastructure/types/permissions';
 import { FooterComponent } from '../shared/components/footer.component';
@@ -239,28 +228,10 @@ export class ShellComponent {
   private readonly notificationService = inject(NotificationService);
   private readonly router = inject(Router);
   private readonly injector = inject(EnvironmentInjector);
-  private readonly employeeService = inject(EmployeeService);
-  private readonly timeOffRequestService = inject(TimeOffRequestService);
-  private readonly candidateService = inject(CandidateService);
-  private readonly courseService = inject(CourseService);
-  private readonly enrollmentService = inject(EnrollmentService);
   private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('searchInput');
 
   private readonly permissions = inject(PermissionsService);
-  private readonly canApprove = this.permissions.can('ApproveTimeOff');
   private readonly canHire = this.permissions.can('ManageHiring');
-  private readonly canAssign = this.permissions.can('AssignTraining');
-  private readonly orgWide = this.permissions.can('OrgWideAccess');
-  private readonly canDecidePay = this.permissions.can('ManageCompensation');
-  private readonly canReview = this.permissions.can('ReviewPerformance');
-  private readonly performanceService = inject(PerformanceService);
-  private readonly journeyService = inject(JourneyService);
-  private readonly runsJourneys = this.permissions.can('ManageJourneys');
-  private readonly managesDocuments = this.permissions.can('ManageDocuments');
-  private readonly documentService = inject(DocumentService);
-  private readonly surveyService = inject(SurveyService);
-  private readonly benefitsService = inject(BenefitsService);
-  private readonly compensationService = inject(CompensationService);
 
   /** Destinations this role can use; the rest are hidden, not greyed out. */
   navItems = computed(() =>
@@ -281,63 +252,13 @@ export class ShellComponent {
 
   unreadCount = computed(() => this.notificationService.unreadNotifications().length);
 
-  private readonly queueData = toSignal(
-    forkJoin({
-      employees: this.employeeService.getEmployees(),
-      requests: this.timeOffRequestService.getRequests(),
-      // Only hiring roles may read candidates.
-      candidates: this.canHire() ? this.candidateService.getCandidates() : of([]),
-      enrollments: this.enrollmentService.getEnrollments(),
-      courses: this.courseService.getCourses(),
-      // Only HR decides pay, so only HR needs the proposals.
-      salaryChanges: this.canDecidePay() ? this.compensationService.getSalaryChanges() : of([]),
-      // Everyone may have a review of their own; the API sends only what they may see.
-      reviews: this.performanceService.getReviews(),
-      cycles: this.performanceService.getCycles(),
-      // Journeys and tasks come back only for the people the viewer may see.
-      journeys: this.journeyService.getJourneys(),
-      tasks: this.journeyService.getTasks(),
-      documents: this.documentService.getDocuments(),
-      surveys: this.surveyService.getSurveys(),
-      enrollmentWindows: this.benefitsService.getWindows(),
-      // Your own choices: HR gets everyone's, which the queue filters to theirs.
-      benefitElections: this.benefitsService.getElections(this.user()?.employeeId),
-    }),
-  );
+  private readonly home = inject(HomeDataService);
 
   /**
    * The Home count shows the same items the Home queue lists, so the app bar
    * and the page never disagree about how much is waiting.
    */
-  decisionCount = computed(() => {
-    const data = this.queueData();
-    return data
-      ? buildDecisionQueue(
-          data.requests,
-          data.candidates,
-          data.employees,
-          data.enrollments,
-          data.courses,
-          data.salaryChanges,
-          { reviews: data.reviews, cycles: data.cycles },
-          { journeys: data.journeys, tasks: data.tasks },
-          data.documents,
-          data.surveys,
-          { windows: data.enrollmentWindows, elections: data.benefitElections },
-          {
-            canApprove: this.canApprove(),
-            canHire: this.canHire(),
-            canAssign: this.canAssign(),
-            employeeId: this.user()?.employeeId,
-            orgWide: this.orgWide(),
-            canDecidePay: this.canDecidePay(),
-            canReview: this.canReview(),
-            runsJourneys: this.runsJourneys(),
-            managesDocuments: this.managesDocuments(),
-          },
-        ).length
-      : 0;
-  });
+  decisionCount = computed(() => this.home.queue().length);
 
   initials = computed(() =>
     (this.user()?.name ?? '')
@@ -355,6 +276,8 @@ export class ShellComponent {
 
   constructor() {
     this.notificationService.connect();
+    // The shell is built once per sign-in.
+    this.home.start();
   }
 
   isCurrent(item: NavItem): boolean {
