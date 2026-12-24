@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { OnboardingPreparationComponent } from './onboarding-preparation.component';
 import { createMockWorkflow, provideStageTesting } from 'src/testing/candidate-workflow.mock';
-import { EmployeeService } from 'src/app/services/employee.service';
+import { preStartChecks } from 'src/app/shared/functions/hiring';
 import { grantRole } from 'src/testing/roles';
 
 describe('OnboardingPreparationComponent', () => {
@@ -39,26 +39,37 @@ describe('OnboardingPreparationComponent', () => {
   const buttons = () => Array.from(fixture.nativeElement.querySelectorAll('button')) as HTMLButtonElement[];
   const button = (label: string) => buttons().find((b) => b.textContent!.trim() === label)!;
 
-  it('should create an employee record once the checklist is done', () => {
-    expect(button('Create employee record').disabled).toBeTrue();
+  const stamp = { doneAt: '2026-12-01', doneBy: 'Priya Shah' };
+  const checked = (type: 'Permanent' | 'Contract') => Object.fromEntries(preStartChecks(type).map((name) => [name, stamp]));
 
-    component.done.set(component.checklist.map(() => true));
-    fixture.detectChanges();
-    button('Create employee record').click();
-
-    const employeeService = TestBed.inject(EmployeeService) as unknown as { createEmployee: jasmine.Spy };
-    expect(employeeService.createEmployee).toHaveBeenCalledWith(jasmine.objectContaining({
-      firstName: 'Jane', lastName: 'Doe', position: 'Developer', level: 'Senior',
-    }));
-    expect(workflow.update).toHaveBeenCalledWith({ employeeId: 99 });
+  it('should save each check as it is ticked', () => {
+    const boxes = fixture.nativeElement.querySelectorAll('input[type="checkbox"]') as NodeListOf<HTMLInputElement>;
+    expect(boxes.length).toBe(preStartChecks('Permanent').length);
+    boxes[0].click();
+    expect(workflow.setChecks).toHaveBeenCalledOnceWith({ 'Right to work checked': true });
   });
 
-  it('should leave creating the record to a recruiter or HR when a team lead is onboarding', () => {
-    grantRole('Team Lead');
-    fixture = TestBed.createComponent(OnboardingPreparationComponent);
+  it('should ask for the contract checks for contract staff, and who did them', () => {
+    workflow.candidate.update((c) => ({ ...c!, employmentType: 'Contract', checks: { 'Insurance certificate received': stamp } }));
     fixture.detectChanges();
+    const text = fixture.nativeElement.textContent;
+    expect(text).toContain('IR35');
+    expect(text).not.toContain('Employment contract signed');
+    expect(text).toContain('Priya Shah');
+  });
 
-    expect(buttons().some((b) => b.textContent!.includes('Create employee record'))).toBeFalse();
-    expect(fixture.nativeElement.textContent).toContain("a recruiter or HR administrator creates Jane's employee record");
+  it('should add them to People only once every check is done', () => {
+    expect(button('Add to People').disabled).toBeTrue();
+    workflow.candidate.update((c) => ({ ...c!, checks: checked('Permanent') }));
+    fixture.detectChanges();
+    button('Add to People').click();
+    expect(workflow.hire).toHaveBeenCalledTimes(1);
+  });
+
+  it('should leave adding them to a recruiter or HR when a team lead is onboarding', () => {
+    grantRole('Team Lead');
+    fixture.detectChanges();
+    expect(buttons().some((b) => b.textContent!.includes('Add to People'))).toBeFalse();
+    expect(fixture.nativeElement.textContent).toContain('a recruiter or HR administrator adds Jane to People');
   });
 });

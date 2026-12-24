@@ -5,7 +5,7 @@ import { CandidateWorkflow } from '../candidate-workflow';
   selector: 'app-rejection-letter',
   template: `
     <section class="card stage">
-      <h3>Rejection letter</h3>
+      <h2>Rejection letter</h2>
       @if (workflow.candidate(); as candidate) {
         <p class="muted">The application is closed. Send {{ candidate.firstName }} this letter.</p>
         <pre class="letter">{{ letter() }}</pre>

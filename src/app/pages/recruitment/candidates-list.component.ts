@@ -10,6 +10,8 @@ import { AvatarComponent } from 'src/app/shared/components/avatar.component';
 import { StatusIconComponent } from 'src/app/shared/components/status-icon.component';
 import { tabKeyTarget } from 'src/app/shared/functions/tab-keys';
 import { candidateStage, candidateTone } from 'src/app/shared/functions/status-badge';
+import { EMPLOYMENT_TYPES } from 'src/app/infrastructure/types/hiring';
+import { HiringSectionsComponent } from './hiring-sections.component';
 import { buildBoard } from './hiring-board';
 
 const ROLES = ['Developer', 'Designer', 'QA', 'Manager'];
@@ -18,10 +20,14 @@ const ROLES = ['Developer', 'Designer', 'QA', 'Manager'];
   selector: 'app-candidates-list',
   template: `
     <div class="page">
+      <app-hiring-sections />
       <div class="page-header">
         <div>
           <h1>Hiring</h1>
           <p>{{ summary() }}</p>
+        </div>
+        <div class="page-actions">
+          <a class="btn btn-primary" routerLink="/recruitment/candidates/new">Add candidate</a>
         </div>
       </div>
 
@@ -49,6 +55,15 @@ const ROLES = ['Developer', 'Designer', 'QA', 'Manager'];
               }
             </select>
           </div>
+          <div class="field">
+            <label for="candidate-type">Employment</label>
+            <select id="candidate-type" (change)="typeFilter.set($any($event.target).value)">
+              <option value="" [selected]="!typeFilter()">Permanent and contract</option>
+              @for (type of types; track type) {
+                <option [value]="type" [selected]="typeFilter() === type">{{ type }} only</option>
+              }
+            </select>
+          </div>
           @if (view() === 'list' && rejectedCount()) {
             <label class="acme-switch">
               <input type="checkbox" role="switch" [checked]="showRejected()" (change)="showRejected.set($any($event.target).checked)" />
@@ -57,6 +72,10 @@ const ROLES = ['Developer', 'Designer', 'QA', 'Manager'];
           }
         </div>
       </div>
+
+      @if (jobFilter() && jobName(); as job) {
+        <p class="small">Showing {{ job }} only. <a routerLink="/recruitment/candidates">Show every job</a></p>
+      }
 
       <div id="hiring-panel" role="tabpanel" [attr.aria-labelledby]="'hiring-tab-' + view()">
       @if (!loaded()) {
@@ -75,6 +94,9 @@ const ROLES = ['Developer', 'Designer', 'QA', 'Manager'];
                     <span class="b-name">{{ card.name }}</span>
                     <span class="caption">{{ card.role }}</span>
                   </span>
+                  @if (card.contract) {
+                    <span><span class="badge">Contract</span></span>
+                  }
                   @if (card.late) {
                     <span><span class="badge badge-critical"><app-status-icon variant="danger" [size]="12" /> {{ card.note }}</span></span>
                   } @else {
@@ -98,7 +120,7 @@ const ROLES = ['Developer', 'Designer', 'QA', 'Manager'];
               <tr>
                 <th scope="col">Name</th>
                 <th scope="col">Email</th>
-                <th scope="col">Role</th>
+                <th scope="col">Job</th>
                 <th scope="col">Stage</th>
                 <th scope="col" class="num">Applied</th>
               </tr>
@@ -115,8 +137,8 @@ const ROLES = ['Developer', 'Designer', 'QA', 'Manager'];
                     </div>
                   </td>
                   <td class="muted" data-label="Email">{{ candidate.email }}</td>
-                  <td data-label="Role">
-                    {{ candidate.position }}, {{ candidate.level.toLowerCase() }}
+                  <td data-label="Job">
+                    {{ candidate.jobTitle ?? candidate.position }}, {{ candidate.level.toLowerCase() }}@if (candidate.employmentType === 'Contract') {<span class="muted">, contract</span>}
                   </td>
                   <td data-label="Stage">
                     <span [class]="'badge badge-' + tone(candidate)">{{ stageLabel(candidate) }}</span>
@@ -143,7 +165,7 @@ const ROLES = ['Developer', 'Designer', 'QA', 'Manager'];
     }
   `,
   standalone: true,
-  imports: [DatePipe, RouterLink, AvatarComponent, StatusIconComponent],
+  imports: [DatePipe, RouterLink, AvatarComponent, HiringSectionsComponent, StatusIconComponent],
 })
 export class CandidatesListComponent {
   private readonly candidateService = inject(CandidateService);
@@ -157,6 +179,12 @@ export class CandidatesListComponent {
   stageParam = input<string>('', { alias: 'stage' });
   stageFilter = linkedSignal(() => this.stageParam() ?? '');
 
+  /** Bound from `?job=`, for one job's candidates. */
+  jobFilter = input<string | undefined>(undefined, { alias: 'job' });
+  jobName = computed(() => this.candidates().find((c) => c.jobId === Number(this.jobFilter()))?.jobTitle ?? 'that job');
+
+  readonly types = EMPLOYMENT_TYPES;
+  typeFilter = signal('');
   search = signal('');
   roleFilter = signal('');
   showRejected = signal(false);
@@ -185,12 +213,16 @@ export class CandidatesListComponent {
   private readonly filtered = computed(() => {
     const term = this.search().trim().toLowerCase();
     const role = this.roleFilter();
+    const type = this.typeFilter();
+    const job = Number(this.jobFilter()) || 0;
     const pool = this.showRejected()
       ? this.candidates().filter((c) => !c.employeeId)
       : this.inPlay();
     return pool.filter(
       (c) =>
         (!role || c.position === role) &&
+        (!type || (c.employmentType ?? 'Permanent') === type) &&
+        (!job || c.jobId === job) &&
         (!term || `${c.firstName} ${c.lastName} ${c.email}`.toLowerCase().includes(term)),
     );
   });

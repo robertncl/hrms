@@ -21,6 +21,10 @@ import { grantProblem, sharePriceProblem } from '../shared/functions/equity';
 import { Review, ReviewCycle, ReviewPart } from '../infrastructure/types/performance';
 import { cycleProblem, goalProblem, managerCanWrite, reviewPartProblem, reviewStage, settleGoal } from '../shared/functions/performance';
 import { StoredReview } from './demo-performance';
+import { Candidate } from '../infrastructure/types/candidate';
+import { Contract, EmploymentType, Job, Offer } from '../infrastructure/types/hiring';
+import { candidateProblem, checksDone, extensionProblem, extensionStart, isLiveOffer, jobProblem, latestContract, nextOfferStatus, offerProblem, offerStatusOn, preStartChecks, termsOf } from '../shared/functions/hiring';
+import { workEmail } from './demo-accounts';
 import { Journey, JourneyTask } from '../infrastructure/types/journey';
 import { journeyProblem, offsetDate, taskProblem, tasksFor } from '../shared/functions/journeys';
 import { AuditEntry } from '../infrastructure/types/audit';
@@ -74,6 +78,7 @@ const COLLECTIONS: Collection[] = [
     'documents',
     'surveys',
     'benefit-plans', 'enrollment-windows', 'benefit-elections', 'special-enrollments',
+    'jobs', 'offers', 'contracts',
 ];
 
 /** Collections of one person's pay: each row is seen only by them and whoever may see their pay. */
@@ -197,6 +202,8 @@ export class DemoBackend {
             this.auditAuth(third, req, result, actor);
         } else if (first === 'leave-balances' && !second) {
             result = this.balances(req, url.searchParams);
+        } else if (first === 'candidates' && second && third === 'hire' && rest.length === 0) {
+            result = this.hire(req, Number(second));
         } else if (first === 'audit-log' && !second) {
             result = this.auditLog(req, url.searchParams);
         } else if (first === 'documents' && second && third === 'content' && rest.length === 0) {
@@ -459,7 +466,17 @@ export class DemoBackend {
                 if (method === 'DELETE' && row && own(row['employeeId']) && row['status'] === 'Pending') return null;
                 return need('ApproveTimeOff') ?? covered();
             case 'candidates':
+            case 'jobs':
                 return need('ManageHiring');
+            case 'offers':
+                if (method === 'PUT' || method === 'DELETE') return fail(405, 'Withdraw an offer instead: what was offered is kept.');
+                // PATCH: approving and returning are for HR (see updateOffer).
+                return need('ManageHiring');
+            case 'contracts':
+                // Reads are filtered row by row (see seesContract).
+                if (method === 'GET') return null;
+                if (method !== 'POST') return fail(405, 'Extend a contract with a new one: earlier terms are kept.');
+                return need('ManageCompensation') ?? covered();
             case 'courses':
                 return method === 'GET' ? null : need('ManageCourses');
             case 'enrollments': {
@@ -571,6 +588,11 @@ export class DemoBackend {
         if (PERFORMANCE_RECORDS.includes(collection)) return this.seesPerformance(account, row['employeeId']);
         if (JOURNEY_RECORDS.includes(collection)) return this.seesJourney(account, row['employeeId']);
         if (collection === 'documents') return this.seesDocument(account, row);
+        if (collection === 'contracts') return this.seesContract(account, row['employeeId']);
+        if (collection === 'offers') {
+            // Once they join, an offer is somebody's pay, and only seen by whoever may see that.
+            return row['employeeId'] === undefined || this.seesPay(account, row['employeeId']);
+        }
         if (collection === 'surveys') return this.seesSurvey(account, row as unknown as StoredSurvey);
         if (collection === 'enrollments') return this.seesTraining(account, row['employeeId']);
         if (collection === 'benefit-elections' || collection === 'special-enrollments') {
@@ -755,7 +777,7 @@ export class DemoBackend {
             return fail(403, 'You can only see leave balances for yourself and the people who report to you.');
         }
         const people = this.db.employees.filter(e => (requested === null ? visible(e.id) : e.id === Number(requested)));
-        return ok(people.flatMap(person => leaveBalances(person, this.db['time-off-requests'], year)));
+        return ok(people.flatMap(person => leaveBalances({ ...person, employmentType: this.employmentTypeOf(person.id) }, this.db['time-off-requests'], year)));
     }
 
     /**
@@ -778,7 +800,7 @@ export class DemoBackend {
         if (approving && workingDays(request.startDate, request.endDate, person.location) === 0) {
             return null;
         }
-        const problem = leaveProblem(person, this.db['time-off-requests'], request);
+        const problem = leaveProblem({ ...person, employmentType: this.employmentTypeOf(person.id) }, this.db['time-off-requests'], request);
         return problem ? fail(422, problem) : null;
     }
 
@@ -821,6 +843,10 @@ export class DemoBackend {
                         .map(row => this.view(collection, row, account))
                         .filter(row => matches(row as Row, query)));
                 case 'POST': {
+                    if (collection === 'jobs') return this.addJob(body, account);
+                    if (collection === 'candidates') return this.addCandidate(body, account);
+                    if (collection === 'offers') return this.writeOffer(body, account);
+                    if (collection === 'contracts') return this.extendContract(body, account);
                     const created = {
                         ...defaultsFor(collection),
                         ...body,
@@ -839,7 +865,7 @@ export class DemoBackend {
                         ...(collection === 'special-enrollments' ? { grantedBy: account.name, grantedAt: daysFromToday(0) } : {}),
                         // Never an id somebody else had: accounts, the audit log and
                         // reporting lines would take the newcomer for them.
-                        id: Math.max(nextId(rows), (this.db['last-ids']?.[collection] ?? 0) + 1),
+                        id: this.newId(collection),
                     } as Row;
                     for (const key of Object.keys(created)) {
                         if (created[key] === undefined) delete created[key];
@@ -850,7 +876,8 @@ export class DemoBackend {
                         ?? this.validatePerformance(collection, created) ?? this.validateJourney(collection, created)
                         ?? this.validateDocument(collection, created)
                         ?? this.validateSurvey(created)
-                        ?? this.validateBenefits(collection, created, account);
+                        ?? this.validateBenefits(collection, created, account)
+                        ?? this.validateEmployment(collection, created);
                     if (rejection) {
                         return rejection;
                     }
@@ -887,6 +914,15 @@ export class DemoBackend {
                 }
                 if (collection === 'journey-tasks') {
                     return this.updateTask(account, rows[index] as unknown as JourneyTask & Row, body);
+                }
+                if (collection === 'candidates') {
+                    return this.updateCandidate(account, rows[index] as unknown as Candidate, body);
+                }
+                if (collection === 'offers') {
+                    return this.updateOffer(account, rows[index] as unknown as Offer, body);
+                }
+                if (collection === 'jobs') {
+                    return this.updateJob(account, rows[index] as unknown as Job, body);
                 }
                 if (collection === 'documents') {
                     return this.acknowledgeDocument(account, rows[index] as unknown as StoredDocument, body);
@@ -930,6 +966,12 @@ export class DemoBackend {
             case 'DELETE':
                 if (collection === 'surveys' && rows[index]['status'] !== 'Draft') {
                     return fail(409, 'A survey people have seen is kept. Close it instead.');
+                }
+                if (collection === 'jobs' && this.db.candidates.some(c => c.jobId === id)) {
+                    return fail(409, 'People have applied for this job. Close it instead.');
+                }
+                if (collection === 'candidates' && this.db.offers.some(o => o.candidateId === id)) {
+                    return fail(409, 'This candidate has had an offer, which is kept. Reject them instead.');
                 }
                 this.db['last-ids'] = { ...this.db['last-ids'], [collection]: Math.max(this.db['last-ids']?.[collection] ?? 0, id!) };
                 const [removed] = rows.splice(index, 1);
@@ -1006,6 +1048,23 @@ export class DemoBackend {
             // Availability follows approved time off, so approving a request
             // that covers today immediately marks the employee as away.
             (copy as unknown as Employee).isAvailable = !this.awayToday().has(row.id);
+            // Everyone sees who is contract staff; when it ends is for those involved.
+            copy['employmentType'] = this.employmentTypeOf(row.id);
+            delete copy['contractEndsAt'];
+            const last = latestContract(this.db.contracts, row.id);
+            if (last && this.seesContract(account, row.id)) copy['contractEndsAt'] = last.endDate;
+        }
+        if (collection === 'candidates') return this.candidateView(copy as unknown as Candidate);
+        if (collection === 'jobs') {
+            const applied = this.db.candidates.filter(c => c.jobId === row.id);
+            copy['candidateCount'] = applied.filter(c => c.status !== 'Rejected' && !c.employeeId).length;
+            copy['hiredCount'] = applied.filter(c => c.employeeId).length;
+        }
+        if (collection === 'offers') {
+            copy['status'] = offerStatusOn(row as unknown as Offer, daysFromToday(0));
+        }
+        if (collection === 'contracts' && !this.seesPay(account, row['employeeId'])) {
+            for (const field of ['rate', 'rateUnit', 'currency']) delete copy[field];
         }
         if (collection === 'courses') {
             // Totals only: whose training it is stays with them and whoever assigns it.
@@ -1190,7 +1249,7 @@ export class DemoBackend {
     }
 
     private addTasks(journey: Journey) {
-        for (const task of tasksFor(journey)) {
+        for (const task of tasksFor(journey, this.employmentTypeOf(journey.employeeId))) {
             this.db['journey-tasks'].push({ id: nextId(this.db['journey-tasks']), ...task });
         }
     }
@@ -1249,6 +1308,8 @@ export class DemoBackend {
     private startCycle(cycle: ReviewCycle) {
         for (const person of this.db.employees) {
             if (person.startDate && person.startDate > cycle.periodEnd) continue;
+            // Contract staff are judged on what they deliver, not reviewed.
+            if (this.employmentTypeOf(person.id) === 'Contract') continue;
             this.db.reviews.push({
                 id: nextId(this.db.reviews),
                 cycleId: cycle.id,
@@ -1388,15 +1449,308 @@ export class DemoBackend {
         }
     }
 
+    /** Never one that a removed record had. */
+    private newId(collection: Collection): number {
+        return Math.max(nextId(this.db[collection] as { id: number }[]), (this.db['last-ids']?.[collection] ?? 0) + 1);
+    }
+
+    // ---------- Hiring ----------
+
+    /** Anyone with a contract is contract staff. Worked out, so it can't disagree with their contracts. */
+    private employmentTypeOf(employeeId: number): EmploymentType {
+        const contractors = this.memoized('contractors', () => new Set(this.db.contracts.map(c => c.employeeId)));
+        return contractors.has(employeeId) ? 'Contract' : 'Permanent';
+    }
+
+    /** The person, whoever may see their pay, and whoever runs onboarding (without the rate, see view). */
+    private seesContract(account: DemoAccount, employeeId: unknown): boolean {
+        return this.seesPay(account, employeeId) || permissionsFor(account.role).ManageJourneys;
+    }
+
+    /** Salaries, equity and benefits are for permanent staff. */
+    private validateEmployment(collection: Collection, row: Row): Result | null {
+        const refused = { 'salary-changes': "Contract staff are paid the rate in their contract, not a salary.", 'stock-grants': "Contract staff can't be granted equity.", 'benefit-elections': "Contract staff aren't covered by company benefits.", 'special-enrollments': "Contract staff aren't covered by company benefits." } as Partial<Record<Collection, string>>;
+        const reason = refused[collection];
+        return reason && this.employmentTypeOf(row['employeeId'] as number) === 'Contract' ? fail(422, reason) : null;
+    }
+
+    /** A candidate with what the board needs: their job, and where their latest offer stands. */
+    private candidateView(candidate: Candidate): Candidate {
+        const job = this.db.jobs.find(j => j.id === candidate.jobId);
+        const offer = this.db.offers.filter(o => o.candidateId === candidate.id).at(-1);
+        return {
+            ...candidate,
+            employmentType: offer?.employmentType ?? job?.employmentType ?? 'Permanent',
+            ...(job ? { jobTitle: job.title } : {}),
+            ...(offer ? { offerStatus: offerStatusOn(offer, daysFromToday(0)), offerExpiresAt: offer.expiresAt } : {}),
+        };
+    }
+
+    private addCandidate(body: Record<string, unknown>, account: DemoAccount): Result {
+        const job = this.db.jobs.find(j => j.id === body['jobId']);
+        if (!job) return fail(422, 'Choose the job they are applying for.');
+        if (job.status !== 'Open') return fail(409, `“${job.title}” isn't open for applications.`);
+        const candidate = {
+            // They apply at the job's role and level unless told otherwise.
+            position: job.position, level: job.level,
+            ...pick(body, ['firstName', 'lastName', 'email', 'phone', 'position', 'level', 'source']),
+            id: this.newId('candidates'), jobId: job.id, status: 'CV evaluation', offerAccepted: false, appliedAt: daysFromToday(0),
+        } as Candidate;
+        const problem = candidateProblem(candidate, this.db.employees);
+        if (problem) return fail(422, problem);
+        const email = candidate.email.toLowerCase();
+        if (this.db.candidates.some(c => c.jobId === job.id && c.email.toLowerCase() === email)) {
+            return fail(409, `${candidate.email} has already applied for this job.`);
+        }
+        this.db.candidates.push(candidate);
+        return ok(this.view('candidates', candidate as unknown as Row, account), 201);
+    }
+
+    /** Moves someone through the pipeline, or ticks their checks. Offers and hiring have steps of their own. */
+    private updateCandidate(account: DemoAccount, candidate: Candidate, body: Record<string, unknown>): Result {
+        if (candidate.employeeId) return fail(409, `${candidate.firstName} has already joined. Change their record in People.`);
+        if (body['offerAccepted'] === true) return fail(409, 'Record the answer on their offer.');
+        if ('employeeId' in body) return fail(409, 'Add them to People from their offer.');
+        const next = { ...candidate, ...pick(body, CANDIDATE_FIELDS) } as Candidate;
+        if (next.jobId !== candidate.jobId && !this.db.jobs.some(j => j.id === next.jobId)) return fail(422, 'Choose one of the jobs.');
+        const problem = candidateProblem(next, this.db.employees);
+        if (problem) return fail(422, problem);
+        if (body['checks'] !== undefined) {
+            const wanted = body['checks'] as Record<string, unknown> | null;
+            const known = preStartChecks(this.candidateView(candidate).employmentType);
+            if (!candidate.offerAccepted) return fail(409, 'Checks start once they accept the offer.');
+            if (!wanted || typeof wanted !== 'object' || !Object.keys(wanted).every(name => known.includes(name))) return fail(422, 'Unknown check.');
+            next.checks = { ...candidate.checks };
+            for (const [name, done] of Object.entries(wanted)) {
+                if (done !== true) delete next.checks[name];
+                else next.checks[name] ??= { doneAt: daysFromToday(0), doneBy: account.name };
+            }
+        }
+        if (next.status !== 'Approved') {
+            // Leaving the offer stage closes whatever was on the table.
+            next.offerAccepted = false;
+            delete next.checks;
+            for (const offer of this.db.offers) {
+                if (offer.candidateId !== candidate.id || !isLiveOffer(offer.status)) continue;
+                const before = structuredClone(offer) as unknown as Row;
+                offer.status = 'Withdrawn';
+                const entry = describeChange('offers', 'PATCH', before, offer as unknown as Row, this.db.employees);
+                if (entry) this.audit(account, entry);
+            }
+        }
+        this.db.candidates[this.db.candidates.indexOf(candidate)] = next;
+        return ok(this.view('candidates', next as unknown as Row, account));
+    }
+
+    private addJob(body: Record<string, unknown>, account: DemoAccount): Result {
+        const job = {
+            ...defaultsFor('jobs'), ...jobFields(body), id: this.newId('jobs'), createdBy: account.name, createdAt: daysFromToday(0),
+        } as Job;
+        const problem = jobProblem(job, this.db.employees);
+        if (problem) return fail(422, problem);
+        if (job.status !== 'Draft' && job.status !== 'Open') return fail(422, 'A new job is a draft or open.');
+        this.db.jobs.push(job);
+        return ok(this.view('jobs', job as unknown as Row, account), 201);
+    }
+
+    private updateJob(account: DemoAccount, job: Job, body: Record<string, unknown>): Result {
+        const next = { ...job, ...jobFields(body) } as Job;
+        const problem = jobProblem(next, this.db.employees);
+        if (problem) return fail(422, problem);
+        const hired = this.db.candidates.filter(c => c.jobId === job.id && c.employeeId).length;
+        if (next.openings < hired) return fail(422, `${hired} already hired for this job, so it needs at least that many openings.`);
+        if (next.employmentType !== job.employmentType && this.db.offers.some(o => this.db.candidates.some(c => c.id === o.candidateId && c.jobId === job.id))) {
+            return fail(409, "Offers have gone out for this job, so it can't change between permanent and contract.");
+        }
+        Object.assign(job, next);
+        return ok(this.view('jobs', job as unknown as Row, account));
+    }
+
+    private writeOffer(body: Record<string, unknown>, account: DemoAccount): Result {
+        const candidate = this.db.candidates.find(c => c.id === body['candidateId']);
+        if (!candidate) return fail(422, 'Unknown candidate');
+        if (candidate.employeeId) return fail(409, `${candidate.firstName} has already joined.`);
+        if (candidate.status !== 'Approved') return fail(409, 'Finish the interview before making an offer.');
+        if (this.db.offers.some(o => o.candidateId === candidate.id && isLiveOffer(o.status))) {
+            return fail(409, `${candidate.firstName} already has an offer. Withdraw it to write another.`);
+        }
+        const terms = termsOf(body);
+        const problem = offerProblem(terms, this.db.employees, daysFromToday(0));
+        if (problem) return fail(422, problem);
+        const offer = {
+            ...terms, id: this.newId('offers'), candidateId: candidate.id, candidateName: `${candidate.firstName} ${candidate.lastName}`,
+            status: 'Draft', createdBy: account.name, createdAt: daysFromToday(0),
+        } as Offer;
+        this.db.offers.push(offer);
+        return ok(this.view('offers', offer as unknown as Row, account), 201);
+    }
+
+    /**
+     * PATCH /offers/:id with { action, reason? } moves an offer on; with terms
+     * it edits a draft. HR approves what others submit, and HR's own offers
+     * need no second step. Approved terms can't be edited, so what is sent is
+     * always what was approved.
+     */
+    private updateOffer(account: DemoAccount, offer: Offer, body: Record<string, unknown>): Result {
+        const today = daysFromToday(0);
+        const candidate = this.db.candidates.find(c => c.id === offer.candidateId);
+        if (!candidate) return fail(404, 'That candidate was removed.');
+        if (offer.employeeId) return fail(409, `${candidate.firstName} has already joined.`);
+        const status = offerStatusOn(offer, today);
+        const action = body['action'];
+
+        if (action === undefined) {
+            if (status !== 'Draft') return fail(409, 'Only a draft can be edited. Withdraw this offer to write another.');
+            const terms = termsOf({ ...offer, ...body });
+            const problem = offerProblem(terms, this.db.employees, today);
+            if (problem) return fail(422, problem);
+            const { id, candidateId, candidateName, createdBy, createdAt, reason } = offer;
+            this.db.offers[this.db.offers.indexOf(offer)] = {
+                ...terms, id, candidateId, candidateName, status: 'Draft', createdBy, createdAt, ...(reason ? { reason } : {}),
+            } as Offer;
+            return ok(this.view('offers', this.db.offers.find(o => o.id === id) as unknown as Row, account));
+        }
+
+        const decides = permissionsFor(account.role).ManageCompensation;
+        if ((action === 'approve' || action === 'return') && !decides) return fail(403, 'Only HR approves offers.');
+        const next = nextOfferStatus(status, action);
+        if (!next) {
+            return fail(409, status === 'Expired' ? 'This offer has expired. Withdraw it and write another.' : `That can't be done while the offer is ${status.toLowerCase()}.`);
+        }
+        const reason = body['reason'];
+        if (reason !== undefined && (typeof reason !== 'string' || reason.length > 500)) return fail(422, 'Keep the reason under 500 characters.');
+        if (action === 'return' && !(reason as string | undefined)?.trim()) return fail(422, 'Say what needs to change.');
+        if (action === 'submit' || action === 'approve' || action === 'send') {
+            // Dates move on while an offer waits, and people leave.
+            const problem = offerProblem(offer, this.db.employees, today);
+            if (problem) return fail(422, problem);
+        }
+
+        offer.status = next;
+        delete offer.reason;
+        if (typeof reason === 'string' && reason.trim()) offer.reason = reason.trim();
+        if (action === 'approve' || (action === 'submit' && decides)) {
+            Object.assign(offer, { status: 'Approved', approvedBy: account.name, approvedAt: today });
+        }
+        if (action === 'send') offer.sentAt = today;
+        if (action === 'accept' || action === 'decline') offer.answeredAt = today;
+        candidate.offerAccepted = offer.status === 'Accepted';
+        if (!candidate.offerAccepted) delete candidate.checks;
+        return ok(this.view('offers', offer as unknown as Row, account));
+    }
+
+    /**
+     * POST /candidates/:id/hire. Adds someone to People on the terms they
+     * accepted, in one step: their record, mandatory training and onboarding,
+     * then a first salary or a contract. Fills the job when it was the last opening.
+     */
+    private hire(req: HttpRequest<unknown>, id: number): Result {
+        const account = this.signedIn(req);
+        if (!account) return fail(401, 'Your session has ended. Sign in again.');
+        if (req.method !== 'POST') return fail(405, 'Method not allowed');
+        const missing = (['ManageHiring', 'CreateEmployee'] as const).find(p => !permissionsFor(account.role)[p]);
+        if (missing) {
+            const refusal = forbidden(missing);
+            this.audit(account, { action: 'Refused', entity: 'candidates', entityId: id, summary: `Refused: ${(refusal.body as { message: string }).message}` });
+            return refusal;
+        }
+        const candidate = this.db.candidates.find(c => c.id === id);
+        if (!candidate) return fail(404, `No candidates record with id ${id}`);
+        if (candidate.employeeId) return fail(409, `${candidate.firstName} has already joined.`);
+        const offer = this.db.offers.find(o => o.candidateId === id && o.status === 'Accepted');
+        if (!offer || !candidate.offerAccepted) return fail(409, `${candidate.firstName} hasn't accepted an offer yet.`);
+        if (!checksDone(candidate, offer.employmentType)) return fail(409, 'Finish the pre-start checks first.');
+
+        const body = {
+            firstName: candidate.firstName, lastName: candidate.lastName, email: this.freeWorkEmail(candidate),
+            position: candidate.position, level: candidate.level, jobTitle: offer.title, department: offer.department,
+            // If the top of the line has left, they report to nobody, like that person's other reports.
+            location: offer.location, managerId: this.db.employees.some(e => e.id === offer.managerId) ? offer.managerId : null, startDate: offer.startDate, personalEmail: candidate.email,
+            ...(candidate.phone ? { phone: candidate.phone } : {}),
+        };
+        const created = this.rest('employees', undefined, req.clone({ method: 'POST', body }), new URLSearchParams());
+        if (created.status >= 400) return created;
+        const employeeId = (created.body as Employee).id;
+        const log = (collection: Collection, row: unknown) => {
+            const entry = describeChange(collection, 'POST', undefined, row as Row, this.db.employees);
+            if (entry) this.audit(account, entry);
+        };
+        log('employees', this.db.employees.find(e => e.id === employeeId));
+
+        const today = daysFromToday(0);
+        if (offer.employmentType === 'Contract') {
+            const contract = {
+                id: this.newId('contracts'), employeeId, startDate: offer.startDate, endDate: offer.endDate, rate: offer.rate, rateUnit: offer.rateUnit,
+                currency: offer.currency, engagement: offer.engagement, ...(offer.company ? { company: offer.company } : {}),
+                noticeWeeks: offer.noticeWeeks, createdBy: account.name, createdAt: today,
+            } as Contract;
+            this.db.contracts.push(contract);
+            this.memo.clear();
+            log('contracts', contract);
+            // Now they count as contract staff, swap the checklist they were given for theirs.
+            const journey = this.db.journeys.find(j => j.employeeId === employeeId);
+            if (journey) {
+                this.db['journey-tasks'] = this.db['journey-tasks'].filter(t => t.journeyId !== journey.id);
+                this.addTasks(journey);
+            }
+        } else {
+            const salary = {
+                id: nextId(this.db['salary-changes']), employeeId, effectiveDate: offer.startDate, baseSalary: offer.baseSalary, currency: offer.currency,
+                reason: 'New hire', status: 'Approved', proposedBy: offer.createdBy, proposedAt: offer.createdAt, decidedBy: offer.approvedBy, decidedAt: offer.approvedAt,
+            } as SalaryChange;
+            this.db['salary-changes'].push(salary);
+            log('salary-changes', salary);
+        }
+        offer.employeeId = employeeId;
+        candidate.employeeId = employeeId;
+        const job = this.db.jobs.find(j => j.id === candidate.jobId);
+        if (job && job.status !== 'Closed' && this.db.candidates.filter(c => c.jobId === job.id && c.employeeId).length >= job.openings) {
+            job.status = 'Filled';
+        }
+        return ok(this.view('candidates', candidate as unknown as Row, account), 201);
+    }
+
+    /** first.last@, or first.last2@ when somebody already has it. */
+    private freeWorkEmail(person: Pick<Candidate, 'firstName' | 'lastName'>): string {
+        const wanted = workEmail(person.firstName, person.lastName);
+        const taken = new Set(this.db.employees.map(e => e.email.toLowerCase()));
+        let email = wanted;
+        for (let n = 2; taken.has(email.toLowerCase()); n++) email = wanted.replace('@', `${n}@`);
+        return email;
+    }
+
+    /** POST /contracts with { employeeId, endDate, rate, rateUnit }: a new term that follows on from the last. */
+    private extendContract(body: Record<string, unknown>, account: DemoAccount): Result {
+        const employeeId = body['employeeId'] as number;
+        const last = latestContract(this.db.contracts, employeeId);
+        if (!last) return fail(422, 'Only contract staff have contracts to extend. New ones join through Hiring.');
+        if (this.db.journeys.some(j => j.employeeId === employeeId && j.kind === 'Offboarding' && j.status === 'Active')) {
+            return fail(409, `${this.firstName(employeeId)} is being offboarded. Cancel that before extending.`);
+        }
+        const today = daysFromToday(0);
+        const terms = { rate: last.rate, rateUnit: last.rateUnit, ...pick(body, ['rate', 'rateUnit', 'endDate']) };
+        const problem = extensionProblem(terms, last, today);
+        if (problem) return fail(422, problem);
+        const contract = {
+            ...last, ...terms, id: this.newId('contracts'), startDate: extensionStart(last, today), createdBy: account.name, createdAt: today,
+        } as Contract;
+        this.db.contracts.push(contract);
+        return ok(this.view('contracts', contract as unknown as Row, account), 201);
+    }
+
     private validateEmployee(collection: Collection, row: Row, before?: Row): Result | null {
         if (collection !== 'employees') return null;
         const problem = employeeProblem(row, this.db.employees, before);
         return problem ? fail(422, problem) : null;
     }
 
-    /** When a manager leaves, their reports go to whoever they reported to, and the log says so. */
+    /** When a manager leaves, their reports, and the people being hired for them, go to whoever they reported to, and the log says so. */
     private handUpReports(leaver: Employee, account: DemoAccount) {
         const above = this.db.employees.some(e => e.id === leaver.managerId) ? leaver.managerId : null;
+        if (above != null) {
+            for (const job of this.db.jobs) if (job.hiringManagerId === leaver.id) job.hiringManagerId = above;
+            for (const offer of this.db.offers) if (offer.managerId === leaver.id) offer.managerId = above;
+        }
         for (const report of this.db.employees.filter(e => e.managerId === leaver.id)) {
             const before = { ...report } as unknown as Row;
             report.managerId = above;
@@ -1479,6 +1833,9 @@ export class DemoBackend {
         this.db['benefit-elections'] = this.db['benefit-elections'].filter(e => e.employeeId !== employeeId);
         this.db['special-enrollments'] = this.db['special-enrollments'].filter(s => s.employeeId !== employeeId);
         this.db.documents = this.db.documents.filter(d => d.employeeId !== employeeId);
+        this.db.contracts = this.db.contracts.filter(c => c.employeeId !== employeeId);
+        // Their offer held their pay: it goes with them.
+        this.db.offers = this.db.offers.filter(o => o.employeeId !== employeeId);
         for (const project of this.db.projects) {
             project.employees = project.employees.filter(id => id !== employeeId);
         }
@@ -1567,6 +1924,32 @@ function migrate(stored: Partial<DemoDatabase>): DemoDatabase {
         db.journeys = seed.journeys.filter(j => employeeIds.has(j.employeeId));
         db['journey-tasks'] = seed['journey-tasks'].filter(t => employeeIds.has(t.employeeId));
     }
+    // Jobs, offers and contract staff arrived last. Seeded offers only fit seeded
+    // candidates who are still where they were; nobody already in People changes type.
+    if (!Array.isArray(stored.jobs) || !Array.isArray(stored.offers) || !Array.isArray(stored.contracts)) {
+        const seededCandidates = new Map(seed.candidates.map(c => [c.id, c]));
+        const unchanged = (c: Candidate) => {
+            const fresh = seededCandidates.get(c.id);
+            return !!fresh && fresh.email === c.email && fresh.status === c.status && fresh.offerAccepted === c.offerAccepted && !c.employeeId;
+        };
+        const keep = new Set(db.candidates.filter(unchanged).map(c => c.id));
+        const managers = new Set(db.employees.map(e => e.id));
+        db.jobs = seed.jobs.filter(j => managers.has(j.hiringManagerId));
+        const jobIds = new Set(db.jobs.map(j => j.id));
+        db.offers = seed.offers.filter(o => keep.has(o.candidateId) && managers.has(o.managerId));
+        db.contracts = [];
+        const accepted = new Set(db.offers.filter(o => o.status === 'Accepted').map(o => o.candidateId));
+        db.candidates = db.candidates.map(c => {
+            const fresh = seededCandidates.get(c.id);
+            const known = fresh?.email === c.email && fresh.jobId !== undefined && jobIds.has(fresh.jobId);
+            return {
+                ...c,
+                ...(known ? { jobId: fresh.jobId, source: fresh.source } : {}),
+                // Accepted before offers had terms: the terms still have to be written down.
+                offerAccepted: c.employeeId ? c.offerAccepted : c.offerAccepted && accepted.has(c.id),
+            };
+        });
+    }
     // Performance arrived later still.
     if (!Array.isArray(stored.goals) || !Array.isArray(stored['review-cycles']) || !Array.isArray(stored.reviews)) {
         const employeeIds = new Set(db.employees.map(e => e.id));
@@ -1614,6 +1997,18 @@ function migrate(stored: Partial<DemoDatabase>): DemoDatabase {
     return db;
 }
 
+const JOB_FIELDS = ['title', 'position', 'level', 'department', 'location', 'employmentType', 'openings', 'hiringManagerId', 'description', 'status'] as const;
+const CANDIDATE_FIELDS = [
+    'firstName', 'lastName', 'email', 'phone', 'position', 'level', 'source', 'jobId',
+    'status', 'interviewDate', 'interviewerId', 'rating', 'feedback',
+] as const;
+
+/** Only the known fields that were sent. */
+function pick(body: Record<string, unknown>, fields: readonly string[]): Record<string, unknown> {
+    return Object.fromEntries(fields.filter(field => field in body).map(field => [field, body[field]]));
+}
+const jobFields = (body: Record<string, unknown>) => pick(body, JOB_FIELDS);
+
 function nextId(rows: { id: number }[]): number {
     return rows.reduce((max, row) => Math.max(max, row.id), 0) + 1;
 }
@@ -1626,6 +2021,8 @@ function defaultsFor(collection: Collection): Record<string, unknown> {
             return { status: 'CV evaluation', offerAccepted: false, appliedAt: daysFromToday(0) };
         case 'time-off-requests':
             return { status: 'Pending' };
+        case 'jobs':
+            return { status: 'Open', openings: 1 };
         case 'projects':
             return { employees: [], subProjectIds: [], image: '' };
         case 'courses':
@@ -1649,6 +2046,8 @@ function defaultsFor(collection: Collection): Record<string, unknown> {
         case 'enrollment-windows':
         case 'benefit-elections':
         case 'special-enrollments':
+        case 'offers':
+        case 'contracts':
             return {};
     }
 }

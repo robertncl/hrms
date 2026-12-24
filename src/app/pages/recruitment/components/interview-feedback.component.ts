@@ -8,7 +8,7 @@ import { CandidateWorkflow } from '../candidate-workflow';
     selector: 'app-interview-feedback',
     template: `
         <section class="card stage">
-            <h3>Interview feedback</h3>
+            <h2>Interview feedback</h2>
             @if (workflow.candidate(); as candidate) {
                 <p class="muted">
                     @if (candidate.interviewDate) {

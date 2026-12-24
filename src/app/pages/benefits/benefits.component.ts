@@ -325,7 +325,7 @@ export class BenefitsComponent {
       }),
   });
   private readonly loaded = computed(() => (this.data.hasValue() ? this.data.value() : { employees: [], plans: [], windows: [], elections: [] }));
-  readonly people = computed(() => [...this.loaded().employees].sort((a, b) => a.firstName.localeCompare(b.firstName)));
+  readonly people = computed(() => this.loaded().employees.filter((e) => e.employmentType !== 'Contract').sort((a, b) => a.firstName.localeCompare(b.firstName)));
 
   readonly person = signal<number | null>(null);
   readonly shownPerson = computed(() => (this.canManage() ? this.person() : (this.access.ownId() ?? null)));

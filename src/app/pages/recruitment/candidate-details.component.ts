@@ -21,7 +21,7 @@ import { InterviewPreparationComponent } from './components/interview-preparatio
 import { InterviewFeedbackComponent } from './components/interview-feedback.component';
 import { RejectionLetterComponent } from './components/rejection-letter.component';
 import { OnboardingPreparationComponent } from './components/onboarding-preparation.component';
-import { CandidateFinalizationComponent } from './components/candidate-finalization.component';
+import { OfferStageComponent } from './components/offer-stage.component';
 
 const STEPS = ['CV', 'Interview', 'Feedback', 'Offer', 'Onboarding'];
 
@@ -40,7 +40,8 @@ const STEPS = ['CV', 'Interview', 'Feedback', 'Offer', 'Onboarding'];
         <div class="who">
           <h1>{{ candidate.firstName }} {{ candidate.lastName }}</h1>
           <div class="meta">
-            <span>{{ candidate.level }} {{ candidate.position.toLowerCase() }}</span>
+            <span>{{ candidate.jobTitle ?? candidate.level + ' ' + candidate.position.toLowerCase() }}</span>
+            @if (candidate.employmentType === 'Contract') { <span class="badge">Contract</span> }
             @if (candidate.appliedAt) {
               <span aria-hidden="true">·</span>
               <span>applied {{ candidate.appliedAt | date: 'd MMM' }}</span>
@@ -90,6 +91,16 @@ const STEPS = ['CV', 'Interview', 'Feedback', 'Offer', 'Onboarding'];
               }
               @if (candidate.rating) {
                 <dt>Rating</dt><dd class="num">{{ candidate.rating }} of 5</dd>
+              }
+              @if (candidate.jobTitle) {
+                <dt>Job</dt><dd>{{ candidate.jobTitle }} · {{ candidate.employmentType?.toLowerCase() }}</dd>
+              }
+              <dt>Role</dt><dd>{{ candidate.level }} {{ candidate.position.toLowerCase() }}</dd>
+              @if (candidate.source) {
+                <dt>Source</dt><dd>{{ candidate.source }}</dd>
+              }
+              @if (candidate.phone) {
+                <dt>Phone</dt><dd>{{ candidate.phone }}</dd>
               }
               <dt>Email</dt>
               <dd><a [href]="'mailto:' + candidate.email">{{ candidate.email }}</a></dd>
@@ -206,7 +217,7 @@ export class CandidateDetailsComponent implements OnChanges {
       case 'Approved':
         return this.candidate.offerAccepted
           ? OnboardingPreparationComponent
-          : CandidateFinalizationComponent;
+          : OfferStageComponent;
       default:
         throw new Error(`Unknown candidate status: ${this.candidate.status}`);
     }

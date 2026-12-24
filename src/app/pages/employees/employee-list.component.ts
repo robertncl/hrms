@@ -128,7 +128,7 @@ const PAGE_SIZE = 12;
                       <a [routerLink]="['/employees/details', employee.id]">
                         {{ employee.firstName }} {{ employee.lastName }}
                       </a>
-                      <span class="muted">{{ employee.email }}</span>
+                      <span class="muted">{{ employee.email }}{{ employee.employmentType === 'Contract' ? ' · contract' : '' }}</span>
                     </div>
                   </div>
                 </td>

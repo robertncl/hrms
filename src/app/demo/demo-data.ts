@@ -13,6 +13,7 @@ import { seedAuditLog } from './demo-audit';
 import { DocumentData, createDocumentData } from './demo-documents';
 import { SurveyData, createSurveyData } from './demo-surveys';
 import { BenefitData, createBenefitData } from './demo-benefits';
+import { CANDIDATE_JOBS, CONTRACTOR_IDS, HiringData, createHiringData } from './demo-hiring';
 import { AuditEntry } from '../infrastructure/types/audit';
 
 export type DemoRole = 'HR Administrator' | 'Team Lead' | 'Recruiter' | 'Learning Coordinator' | 'Employee';
@@ -43,7 +44,7 @@ export type DemoDatabase = {
     'audit-log': AuditEntry[];
     /** The highest id ever removed from each collection, so none is handed out twice. */
     'last-ids'?: Partial<Record<string, number>>;
-} & CompensationData & PerformanceData & JourneyData & DocumentData & SurveyData & BenefitData;
+} & CompensationData & PerformanceData & JourneyData & DocumentData & SurveyData & BenefitData & HiringData;
 
 export type StoredEnrollment = Omit<Enrollment, 'status' | 'progress'>;
 
@@ -126,7 +127,7 @@ export function createDemoDatabase(today = new Date()): DemoDatabase {
         details: EmployeeDetails,
     ) => employee(id, firstName, lastName, position, level, details, today);
 
-    const db: Omit<DemoDatabase, keyof CompensationData | keyof PerformanceData | keyof JourneyData | keyof DocumentData | keyof SurveyData | keyof BenefitData | 'audit-log'> = {
+    const db: Omit<DemoDatabase, keyof CompensationData | keyof PerformanceData | keyof JourneyData | keyof DocumentData | keyof SurveyData | keyof BenefitData | keyof HiringData | 'audit-log'> = {
         users: [],
         // Two reporting lines: Olivia Bennett heads Engineering, with Evelyn Kim's
         // Delivery team under her; Sophia Lindqvist heads Design and Quality.
@@ -219,6 +220,7 @@ export function createDemoDatabase(today = new Date()): DemoDatabase {
             { id: 8, firstName: 'Kenji', lastName: 'Watanabe', email: 'kenji.watanabe@mail.demo', position: 'Developer', level: 'Senior', status: 'Approved', offerAccepted: false, appliedAt: day(-25), interviewDate: day(-10), interviewerId: 2, rating: 5, feedback: 'Excellent system design round; strong mentoring instincts.' },
             { id: 9, firstName: 'Nora', lastName: 'Fitzgerald', email: 'nora.fitzgerald@mail.demo', position: 'Designer', level: 'Junior', status: 'Approved', offerAccepted: true, appliedAt: day(-30), interviewDate: day(-14), interviewerId: 3, rating: 4, feedback: 'Thoughtful portfolio, great accessibility awareness.' },
             { id: 10, firstName: 'Omar', lastName: 'Saleh', email: 'omar.saleh@mail.demo', position: 'Developer', level: 'Middle', status: 'Rejected', offerAccepted: false, appliedAt: day(-20), interviewDate: day(-8), interviewerId: 11, rating: 2, feedback: 'Struggled with the debugging exercise.' },
+            { id: 11, firstName: 'Ines', lastName: 'Carvalho', email: 'ines.carvalho@mail.demo', position: 'Developer', level: 'Middle', status: 'Approved', offerAccepted: false, appliedAt: day(-17), interviewDate: day(-6), interviewerId: 8, rating: 4, feedback: 'Has done this exact migration twice. Clear about what gets handed over.' },
         ],
         'time-off-requests': [
             { id: 1, employeeId: 4, startDate: day(-3), endDate: day(4), type: 'Vacation', status: 'Approved', comment: 'Family trip to Lisbon' },
@@ -230,7 +232,7 @@ export function createDemoDatabase(today = new Date()): DemoDatabase {
             { id: 7, employeeId: 5, startDate: day(20), endDate: day(30), type: 'Vacation', status: 'Pending', comment: 'Wedding and honeymoon' },
             { id: 8, employeeId: 18, startDate: day(8), endDate: day(9), type: 'Other', status: 'Rejected', comment: 'Conference — overlaps release' },
             { id: 9, employeeId: 6, startDate: day(-14), endDate: day(-10), type: 'Vacation', status: 'Approved' },
-            { id: 10, employeeId: 10, startDate: workday(-7, 'London'), endDate: workday(-7, 'London'), type: 'Sick Leave', status: 'Approved' },
+            { id: 10, employeeId: 10, startDate: workday(-7, 'London'), endDate: workday(-7, 'London'), type: 'Other', status: 'Approved' },
             { id: 11, employeeId: 7, startDate: day(15), endDate: day(19), type: 'Vacation', status: 'Approved', comment: 'Ski trip' },
             { id: 12, employeeId: 17, startDate: day(40), endDate: day(130), type: 'Maternity Leave', status: 'Pending' },
             // Charlotte (the Employee demo account) has a request waiting on her lead.
@@ -239,14 +241,18 @@ export function createDemoDatabase(today = new Date()): DemoDatabase {
         courses: DEMO_COURSES.map(course => ({ ...course, modules: [...course.modules] })),
         enrollments: createDemoEnrollments(today),
     };
+    db.candidates = db.candidates.map(c => ({ ...c, ...CANDIDATE_JOBS[c.id] }));
+    // Contract staff have no salary, equity, reviews or benefits.
+    const permanent = db.employees.filter(e => !CONTRACTOR_IDS.includes(e.id));
     return {
         ...db,
-        ...createCompensationData(db.employees, today),
-        ...createPerformanceData(db.employees, today),
+        ...createHiringData(db.employees, today),
+        ...createCompensationData(permanent, today),
+        ...createPerformanceData(permanent, today),
         ...createJourneyData(db.employees, today),
         ...createDocumentData(db.employees, today),
         ...createSurveyData(db.employees, today),
-        ...createBenefitData(db.employees, today),
+        ...createBenefitData(permanent, today),
         'audit-log': seedAuditLog(today),
     };
 }

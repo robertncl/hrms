@@ -18,7 +18,7 @@ export function timeOffTone(status: TimeOffRequest['status']): BadgeTone {
 export function candidateStage(candidate: Pick<Candidate, 'status' | 'offerAccepted' | 'employeeId'>): string {
   if (candidate.status === 'Approved') {
     if (candidate.employeeId) return 'Hired';
-    return candidate.offerAccepted ? 'Onboarding' : 'Offer sent';
+    return candidate.offerAccepted ? 'Onboarding' : 'Offer';
   }
   return candidate.status;
 }

@@ -7,7 +7,7 @@ const CRITERIA = ['Relevant experience for the level', 'Skills match the role', 
     selector: 'app-cv-evaluation',
     template: `
         <section class="card stage">
-            <h3>CV evaluation</h3>
+            <h2>CV evaluation</h2>
             @if (workflow.candidate(); as candidate) {
                 <p class="muted">
                     Screen {{ candidate.firstName }}'s application for {{ candidate.position }} ({{ candidate.level }}).

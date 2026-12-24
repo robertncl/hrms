@@ -14,6 +14,10 @@ export type Employee = {
     location?: string;
     /** Who they report to; null when cleared. */
     managerId?: number | null;
+    /** Worked out by the API: people with a contract are contract staff, everyone else is permanent. */
+    employmentType?: 'Permanent' | 'Contract';
+    /** Contract staff: the last day agreed so far, for those who may see it. */
+    contractEndsAt?: string;
     /** Private: only HR and the person themselves see these. */
     phone?: string;
     personalEmail?: string;
