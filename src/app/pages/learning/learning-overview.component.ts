@@ -13,8 +13,9 @@ import { inScope } from 'src/app/shared/functions/org';
 import { AuthService } from 'src/app/services/auth.service';
 import { AvatarComponent } from 'src/app/shared/components/avatar.component';
 import { BarListComponent, BarListItem } from 'src/app/shared/components/bar-list.component';
-import { IconComponent } from 'src/app/shared/components/icon.component';
-import { ProgressMeterComponent } from 'src/app/shared/components/progress-meter.component';
+import { StatusIconComponent } from 'src/app/shared/components/status-icon.component';
+import { formatDay } from 'src/app/shared/functions/absence';
+import { daysFromToday } from 'src/app/shared/functions/dates';
 import { COURSE_CATEGORIES, formatDuration, isOverdue, trainingTotals } from './learning';
 
 @Component({
@@ -28,40 +29,41 @@ import { COURSE_CATEGORIES, formatDuration, isOverdue, trainingTotals } from './
         </div>
         @if (canManage()) {
           <div class="page-actions">
-            <a class="btn btn-primary" routerLink="/learning/courses/new"><app-icon name="plus" /> New course</a>
+            <a class="btn btn-primary" routerLink="/learning/courses/new">Create course</a>
           </div>
         }
       </div>
 
       @if (data.hasValue()) {
-        <section class="stats" aria-label="Learning figures">
-          <div class="card stat">
-            <span class="stat-label">Active assignments</span>
-            <span class="stat-value">{{ activeCount() }}</span>
-            <span class="stat-note">Not yet completed</span>
-          </div>
-          <div class="card stat">
-            <span class="stat-label">Completion rate</span>
-            <span class="stat-value">{{ overallRate() }}%</span>
-            <span class="stat-note">Of all assigned training</span>
-          </div>
-          <div class="card stat">
-            <span class="stat-label">Overdue</span>
-            <span class="stat-value">{{ overdueList().length }}</span>
-            <span class="stat-note">{{ !canAssign() ? 'Of your own courses' : orgWide() ? 'Past their due date' : 'In your team' }}</span>
-          </div>
-          <div class="card stat">
-            <span class="stat-label">Mandatory training</span>
-            <span class="stat-value">{{ mandatoryRate() }}%</span>
-            <span class="stat-note">Complete across the company</span>
-          </div>
+        <section class="card flush" aria-label="Learning figures">
+          <dl class="stats">
+            <div class="stat">
+              <dt>Overdue</dt>
+              <dd class="stat-value">{{ overdueList().length }}</dd>
+              <dd class="stat-note">{{ !canAssign() ? 'Of your own courses' : orgWide() ? 'Past their due date' : 'In your team' }}</dd>
+            </div>
+            <div class="stat">
+              <dt>Active assignments</dt>
+              <dd class="stat-value">{{ activeCount() }}</dd>
+              <dd class="stat-note">Not yet completed</dd>
+            </div>
+            <div class="stat">
+              <dt>Mandatory training</dt>
+              <dd class="stat-value">{{ mandatoryRate() }}%</dd>
+              <dd class="stat-note">Complete across the company</dd>
+            </div>
+            <div class="stat">
+              <dt>All training</dt>
+              <dd class="stat-value">{{ overall().rate }}%</dd>
+              <dd class="stat-note">{{ overall().completed }} of {{ overall().enrolled }} assignments complete</dd>
+            </div>
+          </dl>
         </section>
 
         <div class="panels">
           <section class="card">
             <div class="card-header">
               <h2>{{ !canAssign() ? 'Your overdue training' : orgWide() ? 'Overdue training' : "Your team's overdue training" }}</h2>
-              <span class="muted small">{{ overdueList().length }} {{ overdueList().length === 1 ? 'assignment' : 'assignments' }}</span>
             </div>
             @if (overdueList().length) {
               <ul class="list">
@@ -70,9 +72,9 @@ import { COURSE_CATEGORIES, formatDuration, isOverdue, trainingTotals } from './
                     <app-avatar [name]="employeeName(enrollment.employeeId)" size="2rem" />
                     <div class="grow">
                       <a [routerLink]="['/employees/details', enrollment.employeeId]">{{ employeeName(enrollment.employeeId) }}</a>
-                      <a class="muted small" [routerLink]="['/learning/courses', enrollment.courseId]">{{ courseTitle(enrollment.courseId) }}</a>
+                      <span class="muted"><a [routerLink]="['/learning/courses', enrollment.courseId]">{{ courseTitle(enrollment.courseId) }}</a>, {{ enrollment.progress ? enrollment.progress + '% done' : 'not started' }}</span>
                     </div>
-                    <span class="badge badge-critical">Due {{ enrollment.dueDate | date: 'MMM d' }}</span>
+                    <span class="badge badge-critical"><app-status-icon variant="danger" [size]="12" /> Due {{ enrollment.dueDate | date: 'd MMM' }}</span>
                   </li>
                 }
               </ul>
@@ -84,9 +86,11 @@ import { COURSE_CATEGORIES, formatDuration, isOverdue, trainingTotals } from './
           <section class="card">
             <div class="card-header">
               <h2>Completion by course</h2>
-              <span class="muted small">Share of assignments completed</span>
             </div>
             <app-bar-list [items]="completionByCourse()" unit="%" [scaleMax]="100" label="Completion by course" />
+            @if (behind(); as behind) {
+              <p class="small muted takeaway">{{ behind }}</p>
+            }
           </section>
         </div>
 
@@ -109,23 +113,21 @@ import { COURSE_CATEGORIES, formatDuration, isOverdue, trainingTotals } from './
           </div>
           <div class="courses">
             @for (course of filteredCourses(); track course.id) {
-              <article class="card course">
-                <div class="course-tags">
-                  <span class="tag">{{ course.category }}</span>
-                  @if (course.mandatory) {
-                    <span class="badge badge-info">Mandatory</span>
-                  }
+              <article class="acme-card acme-card--interactive course">
+                <div class="acme-card__body">
+                  <p class="caption">{{ course.category }}, {{ course.format.toLowerCase() }}, {{ duration(course) }}</p>
+                  <h3><a [routerLink]="['/learning/courses', course.id]">{{ course.title }}</a></h3>
+                  <p class="small muted">{{ course.description }}</p>
                 </div>
-                <h3><a [routerLink]="['/learning/courses', course.id]">{{ course.title }}</a></h3>
-                <p class="muted small">{{ course.format }} · {{ duration(course) }} · {{ course.modules.length }} modules</p>
-                <p class="description">{{ course.description }}</p>
-                <div class="course-foot">
-                  <span class="muted small">{{ totalsFor(course).enrolled }} enrolled</span>
-                  <app-progress-meter [value]="totalsFor(course).rate" [label]="course.title + ' completion'" />
+                <div class="acme-card__footer">
+                  <span class="caption">{{ totalsFor(course).completed }} of {{ totalsFor(course).enrolled }} complete</span>
+                  @if (course.mandatory) {
+                    <span class="badge badge-info"><app-status-icon variant="info" [size]="12" /> Mandatory</span>
+                  }
                 </div>
               </article>
             } @empty {
-              <p class="empty-state">No courses match your search.</p>
+              <p class="empty-state">No courses match. Clear the search or pick another category.</p>
             }
           </div>
         </section>
@@ -139,77 +141,70 @@ import { COURSE_CATEGORIES, formatDuration, isOverdue, trainingTotals } from './
   styles: `
     .stats {
       display: grid;
-      gap: 1rem;
+      margin: 0;
       grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
     }
-    .stat { display: grid; gap: 0.15rem; }
-    .stat-label { font-size: 0.9rem; color: var(--acme-color-text-muted); }
-    .stat-value { font-size: 2rem; font-weight: 650; line-height: 1.2; }
-    .stat-note { font-size: 0.82rem; color: var(--acme-color-text-subtle); }
-    .panels {
+    /* The hairline sits outside each cell, so whichever cells start a row
+       have theirs clipped by the card. */
+    .stat {
       display: grid;
-      gap: 1rem;
-      grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
-      align-items: start;
+      gap: var(--acme-space-1);
+      align-content: start;
+      padding: var(--acme-space-5);
+      box-shadow: -1px -1px 0 var(--acme-color-border);
     }
+    .stat dt { font-size: var(--acme-text-sm); color: var(--acme-color-text-muted); }
+    .stat dd { margin: 0; }
+    .stat .stat-value {
+      font: 600 var(--acme-text-3xl) / var(--acme-leading-tight) var(--acme-font-sans);
+      letter-spacing: var(--acme-tracking-tight);
+      font-variant-numeric: tabular-nums;
+    }
+    .stat-note, .caption { font-size: var(--acme-text-xs); color: var(--acme-color-text-muted); }
+    .panels { display: flex; flex-wrap: wrap; gap: var(--acme-space-6); }
+    .panels > :first-child { flex: 1 1 min(400px, 100%); min-width: 0; }
+    .panels > :last-child { flex: 1.4 1 min(480px, 100%); min-width: 0; }
+    .takeaway { margin-top: var(--acme-space-4); }
     .list { list-style: none; margin: 0; padding: 0; display: grid; }
     .list li {
       display: flex;
       align-items: center;
-      gap: 0.75rem;
-      padding: 0.6rem 0;
-      border-bottom: 1px solid var(--acme-color-border);
+      gap: var(--acme-space-3);
+      padding: var(--acme-space-4) 0;
+      border-top: 1px solid var(--acme-color-border);
+      font-size: var(--acme-text-sm);
     }
-    .list li:last-child { border-bottom: 0; }
-    .grow { flex: 1; display: grid; min-width: 0; }
-    .grow a:first-child { font-weight: 600; text-decoration: none; }
-    .grow a.muted { text-decoration: none; }
-    .grow a.muted:hover { text-decoration: underline; }
-    .catalog { display: grid; gap: 1rem; }
+    .list li:last-child { padding-bottom: 0; }
+    .grow { flex: 1; display: grid; gap: 2px; min-width: 0; }
+    .grow a { color: inherit; text-decoration: none; }
+    .grow > a { font-weight: 600; }
+    .grow a:hover { color: var(--acme-color-link); text-decoration: underline; }
+    .catalog { display: grid; gap: var(--acme-space-4); }
     .catalog-header {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 0.75rem;
+      gap: var(--acme-space-3);
     }
-    .catalog-header .toolbar { flex: 1 1 24rem; justify-content: flex-end; }
+    .catalog-header .toolbar { flex: 0 1 33rem; }
+    .catalog-header h2 { margin: 0; font-size: var(--acme-text-xl); }
     .courses {
       display: grid;
-      gap: 1rem;
-      grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+      gap: var(--acme-space-6);
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
     }
-    .course {
-      position: relative;
-      display: flex;
-      flex-direction: column;
-      gap: 0.4rem;
-      transition: border-color 120ms;
-    }
-    .course:hover { border-color: var(--acme-color-border-strong); }
-    .course-tags { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+    .course { position: relative; }
+    .course .acme-card__body { display: grid; gap: var(--acme-space-2); align-content: start; }
+    .course h3 { margin: 0; font-size: var(--acme-text-md); line-height: var(--acme-leading-snug); }
     .course h3 a { color: var(--acme-color-text); text-decoration: none; }
+    .course .acme-card__footer { justify-content: space-between; min-height: 48px; }
     /* Whole card is clickable through the title link. */
     .course h3 a::after { content: ''; position: absolute; inset: 0; }
     .course h3 a:focus-visible { outline: none; }
     .course:has(h3 a:focus-visible) { outline: 2px solid var(--acme-color-focus); outline-offset: 2px; }
-    .description {
-      color: var(--acme-color-text-muted);
-      font-size: 0.88rem;
-      display: -webkit-box;
-      -webkit-box-orient: vertical;
-      -webkit-line-clamp: 2;
-      line-clamp: 2;
-      overflow: hidden;
-    }
-    .course-foot {
-      margin-top: auto;
-      padding-top: 0.5rem;
-      display: grid;
-      gap: 0.3rem;
-    }
   `,
-  imports: [DatePipe, RouterLink, AvatarComponent, BarListComponent, IconComponent, ProgressMeterComponent],
+  imports: [DatePipe, RouterLink, AvatarComponent, BarListComponent, StatusIconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LearningOverviewComponent {
@@ -249,10 +244,9 @@ export class LearningOverviewComponent {
   private readonly totals = computed(
     () => new Map(this.courses().map((course) => [course.id, trainingTotals([course], this.enrollments())])),
   );
-  private readonly overall = computed(() => trainingTotals(this.courses(), this.enrollments()));
+  readonly overall = computed(() => trainingTotals(this.courses(), this.enrollments()));
 
   activeCount = computed(() => this.overall().enrolled - this.overall().completed);
-  overallRate = computed(() => this.overall().rate);
   private readonly overdue = computed(() =>
     this.enrollments()
       .filter((e) => isOverdue(e))
@@ -268,6 +262,23 @@ export class LearningOverviewComponent {
   });
   mandatoryRate = computed(() => trainingTotals(this.courses().filter((c) => c.mandatory), this.enrollments()).rate);
 
+  /** The mandatory course furthest from done: the one thing the chart is there to say. */
+  private readonly furthestBehind = computed(() =>
+    this.courses()
+      .filter((course) => course.mandatory && this.totalsFor(course).enrolled && this.totalsFor(course).rate < 100)
+      .sort((a, b) => this.totalsFor(a).rate - this.totalsFor(b).rate)[0],
+  );
+
+  behind = computed(() => {
+    const course = this.furthestBehind();
+    if (!course) return '';
+    const due = this.enrollments()
+      .filter((e) => e.courseId === course.id && e.status !== 'Completed' && (e.dueDate ?? '') >= daysFromToday(0))
+      .map((e) => e.dueDate!)
+      .sort()[0];
+    return `${course.title} is the mandatory course furthest behind.${due ? ` The next deadline is ${formatDay(due)}.` : ''}`;
+  });
+
   completionByCourse = computed<BarListItem[]>(() =>
     this.courses()
       .filter((course) => this.totalsFor(course).enrolled)
@@ -275,7 +286,9 @@ export class LearningOverviewComponent {
         label: course.title,
         value: this.totalsFor(course).rate,
         link: ['/learning/courses', course.id],
-      })),
+        highlight: course === this.furthestBehind(),
+      }))
+      .sort((a, b) => b.value - a.value),
   );
 
   filteredCourses = computed(() => {

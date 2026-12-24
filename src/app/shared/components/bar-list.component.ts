@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
-export type BarListItem = { label: string; value: number; link?: string | unknown[]; query?: Record<string, string> };
+export type BarListItem = { label: string; value: number; link?: string | unknown[]; query?: Record<string, string>; /** The one bar the chart is about. */ highlight?: boolean };
 
 /**
  * Single-series horizontal bar chart. Every bar carries its value label, so the
@@ -12,7 +12,7 @@ export type BarListItem = { label: string; value: number; link?: string | unknow
   template: `
     <ul class="bars" [attr.aria-label]="label()">
       @for (item of items(); track item.label) {
-        <li [title]="item.label + ': ' + item.value + unit()">
+        <li [class.is-highlight]="item.highlight" [title]="item.label + ': ' + item.value + unit()">
           @if (item.link) {
             <a class="label" [routerLink]="item.link" [queryParams]="item.query">{{ item.label }}</a>
           } @else {
@@ -32,7 +32,7 @@ export type BarListItem = { label: string; value: number; link?: string | unknow
       margin: 0;
       padding: 0;
       display: grid;
-      grid-template-columns: max-content 1fr;
+      grid-template-columns: fit-content(220px) minmax(0, 1fr);
       gap: var(--acme-space-2) var(--acme-space-4);
     }
     li {
@@ -44,7 +44,7 @@ export type BarListItem = { label: string; value: number; link?: string | unknow
     }
     .label {
       font-size: var(--acme-text-sm);
-      color: var(--acme-color-text-muted);
+      color: var(--acme-color-text);
       text-decoration: none;
     }
     a.label:hover { color: var(--acme-color-link); text-decoration: underline; }
@@ -58,13 +58,15 @@ export type BarListItem = { label: string; value: number; link?: string | unknow
     .bar {
       flex: 0 0 0;
       min-width: 2px;
-      height: 10px;
-      border-radius: var(--acme-radius-full);
+      height: 12px;
+      border-radius: 0 var(--acme-radius-sm) var(--acme-radius-sm) 0;
       background: var(--acme-color-data);
     }
+    .is-highlight .bar { background: var(--acme-color-data-highlight); }
+    .is-highlight .label,
+    .is-highlight .value { font-weight: 600; }
     .value {
       font-size: var(--acme-text-sm);
-      font-weight: 600;
       font-variant-numeric: tabular-nums;
       color: var(--acme-color-text);
     }

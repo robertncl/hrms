@@ -12,7 +12,8 @@ import { environment } from 'src/environments/environment';
 @Component({
   selector: 'app-login',
   template: `
-    <app-auth-layout heading="Welcome back" subheading="Sign in to pick up where you left off.">
+    <app-auth-layout heading="Welcome back" subheading="Sign in to ACME People and pick up where you left off."
+      [hasAside]="demoAccounts.length > 0">
       @if (ended()) {
         <p class="alert alert-info" role="status">Your session has ended. Sign in again to carry on.</p>
       }
@@ -43,20 +44,27 @@ import { environment } from 'src/environments/environment';
       </p>
 
       @if (demoAccounts.length) {
-        <section class="demo" aria-labelledby="demo-title">
-          <h2 id="demo-title">Trying the demo?</h2>
-          <p class="small muted">
-            Each account sees ACME People as a different role. Pick one, then sign in.
-            The password is <strong>{{ demoPassword }}</strong> for all of them.
-          </p>
-          <ul>
+        <section aside class="demo" aria-labelledby="demo-title">
+          <div>
+            <h2 id="demo-title">Trying the demo?</h2>
+            <p class="small muted">
+              Each account sees ACME People as a different role. Pick one, then sign in.
+              The password is <strong>{{ demoPassword }}</strong> for all of them.
+            </p>
+          </div>
+          <ul class="acme-list acme-list--inset" role="list">
             @for (account of demoAccounts; track account.email) {
               <li>
-                <button class="use" type="button" [attr.aria-pressed]="credentials.email === account.email"
+                <button class="acme-list__row use" type="button" [attr.aria-pressed]="credentials.email === account.email"
                   (click)="useAccount(account.email)">
-                  <span class="role">{{ account.role }} <span class="who">· {{ account.name }}</span></span>
-                  <span class="email">{{ account.email }}</span>
-                  <span class="summary">{{ account.summary }}</span>
+                  <span class="acme-list__body">
+                    <span class="role">{{ account.role }}</span>
+                    <span class="small muted">{{ account.name }}, <span class="email">{{ account.email }}</span></span>
+                    <span class="summary">{{ account.summary }}</span>
+                  </span>
+                  @if (credentials.email === account.email) {
+                    <span class="chosen">Selected</span>
+                  }
                 </button>
               </li>
             }
@@ -67,38 +75,17 @@ import { environment } from 'src/environments/environment';
     `,
   styles: `
     .auth-form { display: grid; gap: var(--acme-space-4); }
-    .field input { min-height: 2.75rem; }
-    .btn-block { width: 100%; min-height: 2.75rem; font-size: var(--acme-text-md); }
 
-    .demo { display: grid; gap: var(--acme-space-2); }
-    .demo h2 { margin: 0; font-size: var(--acme-text-md); }
-    .demo ul { display: grid; gap: var(--acme-space-2); margin: var(--acme-space-1) 0 0; padding: 0; list-style: none; }
+    .demo { display: grid; gap: var(--acme-space-5); }
+    .demo h2 { margin: 0 0 var(--acme-space-2); font-size: var(--acme-text-xl); }
 
     /* The demo accounts are the fastest way in, so each is one click
        rather than an address to retype. */
-    .use {
-      display: grid;
-      gap: 2px;
-      width: 100%;
-      padding: var(--acme-space-2) var(--acme-space-3);
-      border: 1px solid var(--acme-color-border);
-      border-radius: var(--acme-radius-md);
-      background: var(--acme-color-surface-raised);
-      color: var(--acme-color-text);
-      font: inherit;
-      text-align: left;
-      cursor: pointer;
-    }
-    .use:hover { border-color: var(--acme-color-text-subtle); }
-    .use[aria-pressed='true'] {
-      border: 2px solid var(--acme-color-selected);
-      padding: calc(var(--acme-space-2) - 1px) calc(var(--acme-space-3) - 1px);
-      background: var(--acme-color-selected-soft);
-    }
-    .use .role { font-size: var(--acme-text-sm); font-weight: 600; }
-    .use .who { font-weight: 400; color: var(--acme-color-text-muted); }
-    .use .email { font-size: var(--acme-text-xs); color: var(--acme-color-link); }
-    .use .summary { font-size: var(--acme-text-xs); color: var(--acme-color-text-muted); }
+    .use .acme-list__body { gap: 2px; }
+    .use[aria-pressed='true'] { background: var(--acme-color-selected-soft); }
+    .role { font-size: var(--acme-text-sm); font-weight: 600; }
+    .summary { font-size: var(--acme-text-xs); color: var(--acme-color-text-muted); }
+    .chosen { font-size: var(--acme-text-xs); font-weight: 600; color: var(--acme-color-link); }
   `,
   standalone: true,
   imports: [FormsModule, RouterLink, AuthLayoutComponent],

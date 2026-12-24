@@ -9,7 +9,6 @@ import { JourneyService } from 'src/app/services/journey.service';
 import { PermissionsService } from 'src/app/services/permissions.service';
 import { AccessScope } from 'src/app/services/access-scope.service';
 import { AvatarComponent } from 'src/app/shared/components/avatar.component';
-import { PeopleSectionsComponent } from 'src/app/shared/components/people-sections.component';
 import { ProgressMeterComponent } from 'src/app/shared/components/progress-meter.component';
 import { enableLightDismissFallback } from 'src/app/shared/functions/light-dismiss';
 import { toIsoDate } from 'src/app/shared/functions/dates';
@@ -22,7 +21,6 @@ type Tab = 'Active' | 'Completed';
   selector: 'app-journeys-overview',
   template: `
     <div class="page">
-      <app-people-sections />
       <div class="page-header">
         <div>
           <h1>Onboarding</h1>
@@ -135,7 +133,7 @@ type Tab = 'Active' | 'Completed';
       .progress { grid-column: 2; }
     }
   `,
-  imports: [RouterLink, AvatarComponent, PeopleSectionsComponent, ProgressMeterComponent],
+  imports: [RouterLink, AvatarComponent, ProgressMeterComponent],
 })
 export class JourneysOverviewComponent {
   private readonly journeysApi = inject(JourneyService);

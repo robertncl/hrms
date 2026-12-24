@@ -6,7 +6,6 @@ import { Employee } from 'src/app/infrastructure/types/employee';
 import { EmployeeService } from 'src/app/services/employee.service';
 import { AvatarComponent } from 'src/app/shared/components/avatar.component';
 import { IconComponent } from 'src/app/shared/components/icon.component';
-import { PeopleSectionsComponent } from 'src/app/shared/components/people-sections.component';
 import { OrgNode, managersOf, orgTree } from 'src/app/shared/functions/org';
 
 const fullName = (e: Employee) => `${e.firstName} ${e.lastName}`;
@@ -21,7 +20,6 @@ const fullName = (e: Employee) => `${e.firstName} ${e.lastName}`;
   selector: 'app-org-chart',
   template: `
     <div class="page">
-      <app-people-sections />
       <div class="page-header">
         <div>
           <h1>Org chart</h1>
@@ -130,7 +128,7 @@ const fullName = (e: Employee) => `${e.firstName} ${e.lastName}`;
       .toggle { margin-inline-start: calc(2.25rem + var(--acme-space-3)); }
     }
   `,
-  imports: [RouterLink, NgTemplateOutlet, AvatarComponent, IconComponent, PeopleSectionsComponent],
+  imports: [RouterLink, NgTemplateOutlet, AvatarComponent, IconComponent],
 })
 export class OrgChartComponent {
   /** `?focus=<employee id>`: open the chart down to this person and highlight them. */

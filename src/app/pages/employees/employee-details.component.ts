@@ -1,6 +1,7 @@
-import { NgOptimizedImage } from '@angular/common';
-import { Component, DestroyRef, Input, OnInit, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { NgComponentOutlet } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
+import { ChangeDetectorRef, Component, DestroyRef, Input, OnInit, Type, computed, inject, signal } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
 import { Subscription, forkJoin } from 'rxjs';
 import { Employee } from 'src/app/infrastructure/types/employee';
 import { Project } from 'src/app/infrastructure/types/project';
@@ -8,12 +9,16 @@ import { TimeOffRequest } from 'src/app/infrastructure/types/time-off-request.ty
 import { EmployeeService } from 'src/app/services/employee.service';
 import { ProjectService } from 'src/app/services/project.service';
 import { TimeOffRequestService } from 'src/app/services/time-off-request.service';
+import { Goal, GoalStatus } from 'src/app/infrastructure/types/performance';
+import { PerformanceService } from 'src/app/services/performance.service';
+import { AlertComponent } from 'src/app/shared/components/alert.component';
+import { StatusIconComponent, StatusVariant } from 'src/app/shared/components/status-icon.component';
 import { AvatarComponent } from 'src/app/shared/components/avatar.component';
 import { ProgressMeterComponent } from 'src/app/shared/components/progress-meter.component';
 import { CourseService } from 'src/app/services/course.service';
 import { EnrollmentService } from 'src/app/services/enrollment.service';
 import { Enrollment } from 'src/app/infrastructure/types/course';
-import { enrollmentLabel, enrollmentTone, isOverdue } from '../learning/learning';
+import { enrollmentLabel, isOverdue } from '../learning/learning';
 import { absenceType, clashInfo, formatDay, formatRange } from 'src/app/shared/functions/absence';
 import { awayLabels } from './people-table';
 import { AuthService } from 'src/app/services/auth.service';
@@ -38,7 +43,7 @@ import { PaySummary, STANDING_LABEL, paySummary } from '../compensation/compensa
   selector: 'app-employee-details',
   template: `
     <div class="page">
-      <nav class="breadcrumb" aria-label="Breadcrumb">
+      <nav class="acme-breadcrumbs" aria-label="Breadcrumb">
         <a routerLink="/employees">People</a>
         <span aria-hidden="true">/</span>
         <span aria-current="page">{{ fullName }}</span>
@@ -46,78 +51,94 @@ import { PaySummary, STANDING_LABEL, paySummary } from '../compensation/compensa
 
       <div class="profile-head">
         <app-avatar [name]="fullName" [src]="employee.profilePicture"
-          [away]="!employee.isAvailable" size="4.5rem" />
+          [away]="!employee.isAvailable" size="4rem" />
         <div class="who">
           <h1>{{ fullName }}</h1>
-          <div class="meta">
-            <span>{{ employee.jobTitle || employee.level + ' ' + employee.position.toLowerCase() }}</span>
-            <span aria-hidden="true">·</span>
-            @if (employee.department) {
-              <a routerLink="/employees" [queryParams]="{ department: employee.department }">{{ employee.department }}</a>
-              <span aria-hidden="true">·</span>
-            }
-            <a [href]="'mailto:' + employee.email">{{ employee.email }}</a>
-            <span aria-hidden="true">·</span>
-            <span class="status" [class.is-away]="!employee.isAvailable">{{ statusLabel() }}</span>
-          </div>
+          <p class="muted">
+            {{ employee.jobTitle || employee.level + ' ' + employee.position.toLowerCase() }}@if (employee.department) { in <a routerLink="/employees" [queryParams]="{ department: employee.department }">{{ employee.department }}</a>}.
+            <span class="availability">{{ availability() }}</span>
+          </p>
         </div>
-        @if (canEditThis()) {
+        @if (canRemove() || canEditThis()) {
           <div class="page-actions">
-            <a class="btn btn-primary" [routerLink]="['/employees/edit', employee.id]">Edit details</a>
+            @if (canRemove()) {
+              <button class="btn btn-ghost" type="button" [disabled]="busy()" (click)="confirmRemoval()">Remove person</button>
+            }
+            @if (canEditThis()) {
+              <a class="btn" [routerLink]="['/employees/edit', employee.id]">Edit details</a>
+            }
           </div>
         }
       </div>
 
-      <div class="split even">
-        <div class="stack">
-          @if (canApproveThis() && pending(); as request) {
-            <section class="callout" aria-labelledby="pending-title">
-              <div class="callout-body">
-                <strong id="pending-title">
-                  {{ employee.firstName }} asked for {{ formatRange(request.startDate, request.endDate) }} off
-                </strong>
-                <span>
-                  {{ request.type }}, {{ days(request) }}.
-                  {{ impact() }}{{ request.comment ? ' “' + request.comment + '”' : '' }}
-                </span>
-              </div>
-              <button class="btn btn-sm btn-ghost" type="button" [disabled]="busy()"
-                (click)="resolve(request, 'Rejected')">Decline</button>
-              <button class="btn btn-sm btn-primary" type="button" [disabled]="busy()"
-                (click)="resolve(request, 'Approved')">Approve</button>
-            </section>
-          }
+      @if (problem()) {
+        <app-alert variant="danger" heading="That didn't go through"><p>{{ problem() }}</p></app-alert>
+      }
+      @if (decided(); as decided) {
+        <app-alert [variant]="decided.approved ? 'success' : 'info'" [heading]="decided.approved ? 'Saved' : 'Request declined'">
+          <p>{{ decided.text }}</p>
+        </app-alert>
+      }
+      @if (canApproveThis() && pending(); as request) {
+        <app-alert class="pending" variant="warning"
+          [heading]="employee.firstName + ' asked for ' + formatRange(request.startDate, request.endDate) + ' off'">
+          <div class="decision">
+            <p>{{ leaveType(request.type) }}, {{ days(request) }}. {{ impact() }}{{ request.comment ? ' “' + request.comment + '”' : '' }}</p>
+            <div class="page-actions">
+              <button class="btn" type="button" [disabled]="busy()" (click)="resolve(request, 'Rejected')">Decline request</button>
+              <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="resolve(request, 'Approved')">Approve {{ days(request) }}</button>
+            </div>
+          </div>
+        </app-alert>
+      }
 
+      <div class="split">
+        <div class="stack">
           <section class="card" aria-labelledby="projects-title">
             <h2 id="projects-title">Projects</h2>
             @if (loaded()) {
-              @if (projects().length) {
-                <div class="rows project-rows">
-                  @for (project of projects(); track project.id) {
-                    <div class="project-row">
-                      @if (project.image) {
-                        <div class="thumb">
-                          <img [ngSrc]="project.image" [loaderParams]="{ src: project.image }" fill
-                            disableOptimizedSrcset alt="" />
-                        </div>
-                      }
-                      <div class="p-body">
-                        <a [routerLink]="['/work/projects', project.id]">{{ project.name }}</a>
-                        <span class="muted small">{{ project.description }}</span>
-                      </div>
-                      <span class="muted small num">
-                        {{ project.employees.length }} {{ project.employees.length === 1 ? 'person' : 'people' }}
-                      </span>
-                    </div>
-                  }
+              @for (project of projects(); track project.id) {
+                <div class="item project-row">
+                  <div class="i-body">
+                    <a [routerLink]="['/work/projects', project.id]">{{ project.name }}</a>
+                    <span class="muted">{{ project.description }}</span>
+                  </div>
+                  <span class="muted num">
+                    {{ project.employees.length }} {{ project.employees.length === 1 ? 'person' : 'people' }}
+                  </span>
                 </div>
-              } @else {
+              } @empty {
                 <p class="muted small">Not on a project yet.</p>
               }
             } @else {
               <p class="loading">Loading projects…</p>
             }
           </section>
+
+          @if (goals(); as goals) {
+            <section class="card" aria-labelledby="goals-title">
+              <div class="card-header">
+                <h2 id="goals-title">Goals</h2>
+                <a class="small" routerLink="/performance">Performance</a>
+              </div>
+              @for (goal of goals; track goal.id) {
+                <div class="item goal-row">
+                  <div class="i-body">
+                    <strong>{{ goal.title }}</strong>
+                    <span class="muted">Due {{ longDate(goal.dueDate) }}</span>
+                  </div>
+                  <app-progress-meter [value]="goal.progress" [label]="goal.title + ' progress'" />
+                  @let look = goalLook[goal.status];
+                  <span [class]="'badge badge-' + look.tone">
+                    <app-status-icon [variant]="look.icon" [size]="12" />
+                    {{ goal.status }}
+                  </span>
+                </div>
+              } @empty {
+                <p class="muted small">No goals yet.</p>
+              }
+            </section>
+          }
 
           @if (canSeeTraining()) {
           <section class="card" aria-labelledby="learning-title">
@@ -128,23 +149,24 @@ import { PaySummary, STANDING_LABEL, paySummary } from '../compensation/compensa
               }
             </div>
             @if (loaded()) {
-              @if (training().length) {
-                <div class="rows learning-rows">
-                  @for (item of training(); track item.enrollment.id) {
-                    <div class="learning-row">
-                      <div class="l-body">
-                        <a [routerLink]="['/learning/courses', item.enrollment.courseId]">{{ item.title }}</a>
-                        <span class="muted small">{{ dueLabel(item.enrollment) }}</span>
-                      </div>
-                      <app-progress-meter [value]="item.enrollment.progress"
-                        [label]="item.title + ' progress'" />
-                      <span [class]="'badge badge-' + tone(item.enrollment)">
-                        {{ courseStatus(item.enrollment) }}
-                      </span>
-                    </div>
+              @for (item of training(); track item.enrollment.id) {
+                <div class="item learning-row">
+                  <div class="i-body">
+                    <a [routerLink]="['/learning/courses', item.enrollment.courseId]">{{ item.title }}</a>
+                    <span class="muted">{{ dueLabel(item.enrollment) }}</span>
+                  </div>
+                  @if (item.enrollment.status !== 'Completed') {
+                    <app-progress-meter [value]="item.enrollment.progress" [label]="item.title + ' progress'" />
                   }
+                  @let status = courseStatus(item.enrollment);
+                  <span class="badge" [class.badge-critical]="status === 'Overdue'" [class.badge-good]="status === 'Completed'">
+                    @if (status === 'Overdue' || status === 'Completed') {
+                      <app-status-icon [variant]="status === 'Overdue' ? 'danger' : 'success'" [size]="12" />
+                    }
+                    {{ status }}
+                  </span>
                 </div>
-              } @else {
+              } @empty {
                 <p class="muted small">No training assigned.</p>
               }
             } @else {
@@ -166,20 +188,8 @@ import { PaySummary, STANDING_LABEL, paySummary } from '../compensation/compensa
               </span>
             </div>
             <dl class="details-list">
-              <dt>Job title</dt><dd>{{ employee.jobTitle || '—' }}</dd>
               <dt>Department</dt><dd>{{ employee.department || '—' }}</dd>
-              <dt>Role</dt><dd>{{ employee.position }}</dd>
-              <dt>Level</dt><dd>{{ employee.level }}</dd>
-              <dt>Email</dt><dd>{{ employee.email }}</dd>
-              <dt>Location</dt><dd>{{ employee.location || '—' }}</dd>
-              <dt>Started</dt>
-              <dd>
-                @if (employee.startDate) {
-                  {{ longDate(employee.startDate) }} <span class="muted">· {{ tenure(employee.startDate) }}</span>
-                } @else {
-                  —
-                }
-              </dd>
+              <dt>Role</dt><dd>{{ employee.position }}, {{ employee.level.toLowerCase() }}</dd>
               <dt>Reports to</dt>
               <dd>
                 @if (manager(); as manager) {
@@ -196,17 +206,98 @@ import { PaySummary, STANDING_LABEL, paySummary } from '../compensation/compensa
                   }
                 </dd>
               }
-              <dt>Status</dt><dd>{{ statusLabel() }}</dd>
+              <dt>Location</dt><dd>{{ employee.location || '—' }}</dd>
+              <dt>Started</dt>
+              <dd>
+                @if (employee.startDate) {
+                  {{ longDate(employee.startDate) }} <span class="muted">({{ tenure(employee.startDate) }})</span>
+                } @else {
+                  —
+                }
+              </dd>
+              <dt>Email</dt><dd><a [href]="'mailto:' + employee.email">{{ employee.email }}</a></dd>
               <dt>Employee ID</dt><dd class="num">#{{ employee.id }}</dd>
             </dl>
           </section>
 
+          <section class="card" aria-labelledby="timeoff-title">
+            <div class="card-header">
+              <h2 id="timeoff-title">{{ balances().length ? 'Leave left this year' : 'Time off' }}</h2>
+              <a class="small" routerLink="/work/time-off">All requests</a>
+            </div>
+            @if (balances().length) {
+              <dl class="details-list balances">
+                @for (balance of balances(); track balance.type) {
+                  <dt>{{ leaveLabel(balance.type) }}</dt>
+                  <dd>
+                    <strong>{{ balance.remaining }}</strong> of {{ balance.entitlement }} {{ balance.entitlement === 1 ? 'day' : 'days' }}@if (balance.pending) {<span class="muted">, {{ balance.pending }} waiting</span>}
+                  </dd>
+                }
+              </dl>
+            }
+            @if (history().length) {
+              <div class="time-rows">
+                @for (request of history(); track request.id) {
+                  <div class="item">
+                    <div class="i-body">
+                      <strong>{{ formatRange(request.startDate, request.endDate) }}</strong>
+                      <span class="muted">{{ leaveType(request.type) }}, {{ days(request) }}</span>
+                    </div>
+                    <span class="badge" [class.badge-warning]="request.status === 'Pending'" [class.badge-good]="request.status === 'Approved'">
+                      @if (request.status !== 'Rejected') {
+                        <app-status-icon [variant]="request.status === 'Pending' ? 'warning' : 'success'" [size]="12" />
+                      }
+                      {{ request.status === 'Pending' ? (canApproveThis() ? 'Waiting on you' : 'Waiting for approval') : request.status === 'Rejected' ? 'Declined' : 'Approved' }}
+                    </span>
+                  </div>
+                }
+              </div>
+            } @else {
+              <p class="muted small">No time off booked.</p>
+            }
+          </section>
+
+          @if (pay(); as pay) {
+            <section class="card" aria-labelledby="pay-title">
+              <div class="card-header">
+                <h2 id="pay-title">Pay and equity</h2>
+                <a class="small" [routerLink]="['/compensation', employee.id]">See all</a>
+              </div>
+              <dl class="details-list">
+                <dt>Base salary</dt>
+                <dd>
+                  @if (pay.salary; as salary) {
+                    {{ money(salary.baseSalary, salary.currency) }} a year@if (pay.standing === 'within') {, {{ standingLabel.within.toLowerCase() }}} @else if (pay.standing; as standing) {
+                      &ngsp;<span class="badge badge-warning"><app-status-icon variant="warning" [size]="12" /> {{ standingLabel[standing] }}</span>
+                    }
+                  } @else {
+                    —
+                  }
+                </dd>
+                <dt>Equity vested</dt>
+                <dd>
+                  @if (pay.sharesVested) {
+                    {{ money(pay.vestedValue, equityCurrency) }} ({{ pay.sharesVested.toLocaleString('en-GB') }} shares)
+                  } @else if (pay.sharesGranted) {
+                    Not vested yet
+                  } @else {
+                    None
+                  }
+                </dd>
+                @if (pay.pending.length) {
+                  <dt>Proposed</dt>
+                  <dd>{{ money(pay.pending[0].baseSalary, pay.pending[0].currency) }} from {{ day(pay.pending[0].effectiveDate) }}, waiting for HR</dd>
+                }
+              </dl>
+              <p class="small muted private-note">
+                {{ isSelf() ? 'Only you, your leads and HR see this.' : 'Only ' + employee.firstName + ', their leads and HR see this.' }}
+              </p>
+            </section>
+          }
+
           @if (canSeePrivate()) {
             <section class="card" aria-labelledby="private-title" aria-describedby="private-note">
               <h2 id="private-title">Private details</h2>
-              <p id="private-note" class="small muted private-note">
-                {{ isSelf() ? 'Only you and HR see these.' : 'Only HR and ' + employee.firstName + ' see these.' }}
-              </p>
               <dl class="details-list">
                 <dt>Phone</dt>
                 <dd>
@@ -225,6 +316,9 @@ import { PaySummary, STANDING_LABEL, paySummary } from '../compensation/compensa
                   }
                 </dd>
               </dl>
+              <p id="private-note" class="small muted private-note">
+                {{ isSelf() ? 'Only you and HR see these.' : 'Only HR and ' + employee.firstName + ' see these.' }}
+              </p>
             </section>
           }
 
@@ -258,94 +352,14 @@ import { PaySummary, STANDING_LABEL, paySummary } from '../compensation/compensa
               </div>
               <app-progress-meter [value]="journey.progress.percent" [label]="journey.journey.kind + ' progress'" />
               <p class="small muted journey-note">
-                {{ journey.label }} · {{ journey.progress.done }} of {{ journey.progress.total }} tasks done
-                @if (journey.overdue) { · <span class="late">{{ journey.overdue }} overdue</span> }
+                {{ journey.label }}. {{ journey.progress.done }} of {{ journey.progress.total }} tasks done@if (journey.overdue) {, <span class="late">{{ journey.overdue }} overdue</span>}
               </p>
             </section>
           }
-
-          @if (pay(); as pay) {
-            <section class="card" aria-labelledby="pay-title">
-              <div class="card-header">
-                <h2 id="pay-title">Pay and equity</h2>
-                <a class="small" [routerLink]="['/compensation', employee.id]">See all</a>
-              </div>
-              <dl class="details-list">
-                <dt>Base salary</dt>
-                <dd>
-                  @if (pay.salary; as salary) {
-                    {{ money(salary.baseSalary, salary.currency) }} a year
-                    @if (pay.standing; as standing) {
-                      <span class="badge" [class.badge-warning]="standing !== 'within'">{{ standingLabel[standing] }}</span>
-                    }
-                  } @else {
-                    —
-                  }
-                </dd>
-                <dt>Equity vested</dt>
-                <dd>
-                  @if (pay.sharesVested) {
-                    {{ money(pay.vestedValue, equityCurrency) }} · {{ pay.sharesVested.toLocaleString('en-GB') }} shares
-                  } @else if (pay.sharesGranted) {
-                    Not vested yet
-                  } @else {
-                    None
-                  }
-                </dd>
-                @if (pay.pending.length) {
-                  <dt>Proposed</dt>
-                  <dd>{{ money(pay.pending[0].baseSalary, pay.pending[0].currency) }}, waiting for HR</dd>
-                }
-              </dl>
-              <p class="small muted private-note">
-                {{ isSelf() ? 'Only you, your leads and HR see this.' : 'Only ' + employee.firstName + ', their leads and HR see this.' }}
-              </p>
-            </section>
-          }
-
-          <section class="card" aria-labelledby="timeoff-title">
-            <div class="card-header">
-              <h2 id="timeoff-title">Time off</h2>
-              <a class="small" routerLink="/work/time-off">All requests</a>
-            </div>
-            @if (balances().length) {
-              <dl class="balances" aria-label="Leave left this year">
-                @for (balance of balances(); track balance.type) {
-                  <div>
-                    <dt>{{ leaveLabel(balance.type) }}</dt>
-                    <dd>
-                      <strong>{{ balance.remaining }}</strong> of {{ balance.entitlement }} {{ balance.entitlement === 1 ? 'day' : 'days' }} left
-                      @if (balance.pending) {
-                        <span class="muted">· {{ balance.pending }} waiting</span>
-                      }
-                    </dd>
-                  </div>
-                }
-              </dl>
-            }
-            @if (history().length) {
-              <div class="rows time-rows">
-                @for (request of history(); track request.id) {
-                  <div class="time-row">
-                    <div class="t-body">
-                      <strong>{{ formatRange(request.startDate, request.endDate) }}</strong>
-                      <span class="muted small">{{ request.type }} · {{ days(request) }}</span>
-                    </div>
-                    <span class="badge" [class.badge-selected]="request.status === 'Pending'"
-                      [class.badge-critical]="request.status === 'Rejected'">
-                      {{ request.status === 'Pending' ? (canApproveThis() ? 'Waiting on you' : 'Waiting for approval') : request.status }}
-                    </span>
-                  </div>
-                }
-              </div>
-            } @else {
-              <p class="muted small">No time off booked.</p>
-            }
-          </section>
         </div>
       </div>
-
     </div>
+    <ng-container *ngComponentOutlet="confirmDialog; inputs: confirmInputs"></ng-container>
     `,
   styles: `
     .journey-note { margin: var(--acme-space-2) 0 0; }
@@ -355,82 +369,47 @@ import { PaySummary, STANDING_LABEL, paySummary } from '../compensation/compensa
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: var(--acme-space-5);
+      gap: var(--acme-space-4);
     }
-    .profile-head .who { flex: 1 1 18rem; }
+    .profile-head .who { flex: 1 1 min(18rem, 70%); }
     .profile-head h1 { margin: 0; }
 
-    .meta {
+    .decision {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: var(--acme-space-3);
-      margin-top: var(--acme-space-2);
+      justify-content: space-between;
+      gap: var(--acme-space-3) var(--acme-space-6);
+    }
+
+    /* One line of a card's list: what it is, then its figure or status. */
+    .item {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--acme-space-2) var(--acme-space-4);
+      padding-block: var(--acme-space-3);
+      border-top: 1px solid var(--app-hairline);
       font-size: var(--acme-text-sm);
-      color: var(--acme-color-text-muted);
     }
-    .meta a { text-decoration: none; }
-    .meta a:hover { text-decoration: underline; }
+    .card > h2 + .item,
+    .card > .card-header + .item { border-top: 0; padding-top: 0; }
+    .card > .item:last-child { padding-bottom: 0; }
+    .i-body { flex: 1 1 200px; min-width: 0; display: grid; gap: 2px; }
+    .i-body a { font-weight: 600; color: var(--acme-color-text); text-decoration: none; }
+    .i-body a:hover { color: var(--acme-color-link); text-decoration: underline; }
+    .item app-progress-meter { width: 11rem; }
+    .goal-row .badge,
+    .learning-row .badge { min-width: 5.5rem; justify-content: center; }
+    .plain-list { font-size: var(--acme-text-sm); }
 
-    .project-row,
-    .time-row {
-      display: grid;
-      align-items: center;
-      gap: var(--acme-space-3);
-      padding: var(--acme-space-3) 0;
-      border-top: 1px solid var(--app-hairline);
-    }
-    .project-row { grid-template-columns: 56px minmax(0, 1fr) auto; }
-    .time-row { grid-template-columns: minmax(0, 1fr) auto; }
-
-    .thumb {
-      position: relative;
-      width: 56px;
-      height: 40px;
-      border-radius: var(--acme-radius-sm);
-      overflow: hidden;
-      background: var(--acme-color-surface);
-    }
-    .thumb img { object-fit: cover; }
-
-    .p-body, .t-body { display: grid; min-width: 0; }
-    .p-body a { font-weight: 600; text-decoration: none; }
-    .p-body .muted {
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-    .t-body strong { font-size: var(--acme-text-sm); }
-
-    .learning-row {
-      display: grid;
-      grid-template-columns: minmax(0, 2fr) minmax(7rem, 1fr) 6.5rem;
-      align-items: center;
-      gap: var(--acme-space-2) var(--acme-space-5);
-      padding: var(--acme-space-3) 0;
-      border-top: 1px solid var(--app-hairline);
-    }
-    .l-body { display: grid; min-width: 0; }
-    .l-body a { font-weight: 600; text-decoration: none; }
-    .learning-row .badge { justify-self: start; }
     .reports a { white-space: nowrap; }
-    .balances {
-      display: grid;
-      gap: var(--acme-space-1);
-      margin: 0 0 var(--acme-space-3);
-      font-size: var(--acme-text-sm);
-    }
-    .balances div { display: flex; justify-content: space-between; gap: var(--acme-space-3); }
-    .balances dt { color: var(--acme-color-text-muted); }
-    .balances dd { margin: 0; text-align: right; }
-    .private-note { margin: calc(-1 * var(--acme-space-2)) 0 var(--acme-space-4); }
-
-    @media (max-width: 560px) {
-      .learning-row { grid-template-columns: minmax(0, 1fr); }
-    }
+    .time-rows { margin-top: var(--acme-space-4); }
+    .time-rows .item:last-child { padding-bottom: 0; }
+    .private-note { margin-top: var(--acme-space-4); font-size: var(--acme-text-xs); }
   `,
   standalone: true,
-  imports: [NgOptimizedImage, RouterLink, AvatarComponent, ProgressMeterComponent],
+  imports: [NgComponentOutlet, RouterLink, AlertComponent, AvatarComponent, ProgressMeterComponent, StatusIconComponent],
 })
 export class EmployeeDetailsComponent implements OnInit {
   private readonly person = signal<Employee | undefined>(undefined);
@@ -438,6 +417,7 @@ export class EmployeeDetailsComponent implements OnInit {
   private loading?: Subscription;
   private documentsLoading?: Subscription;
   private balancesLoading?: Subscription;
+  private goalsLoading?: Subscription;
 
   /**
    * Route data. Moving from one profile to another (say, from "Reports to")
@@ -448,6 +428,8 @@ export class EmployeeDetailsComponent implements OnInit {
     this.person.set(value);
     if (this.initialized && value.id !== previous?.id) {
       this.loaded.set(false);
+      this.decided.set(null);
+      this.problem.set('');
       this.load();
     }
   }
@@ -465,9 +447,10 @@ export class EmployeeDetailsComponent implements OnInit {
   private readonly user = inject(AuthService).currentUser;
 
   formatRange = formatRange;
-  tone = enrollmentTone;
   courseStatus = enrollmentLabel;
   longDate = formatLongDate;
+  day = formatDay;
+  leaveType = absenceType;
   tenure = (startDate: string) => tenure(startDate);
 
   private readonly canEdit = this.permissions.can('EditEmployeeGeneralDetails');
@@ -492,6 +475,19 @@ export class EmployeeDetailsComponent implements OnInit {
   readonly standingLabel = STANDING_LABEL;
   readonly equityCurrency = EQUITY_CURRENCY;
   readonly money = formatMoney;
+  private readonly performanceService = inject(PerformanceService);
+  private readonly canReview = this.permissions.can('ReviewPerformance');
+  /** Their goals, for them and whoever reviews them; null hides the card. */
+  goals = signal<Goal[] | null>(null);
+  readonly goalLook: Record<GoalStatus, { tone: string; icon: StatusVariant }> = {
+    'On track': { tone: 'good', icon: 'success' },
+    'At risk': { tone: 'warning', icon: 'warning' },
+    'Off track': { tone: 'critical', icon: 'danger' },
+    Done: { tone: 'good', icon: 'success' },
+  };
+  readonly canRemove = this.permissions.can('DeleteEmployee');
+  private readonly router = inject(Router);
+  private readonly changeDetector = inject(ChangeDetectorRef);
   /** Editing and approving reach only the people in the viewer's scope. */
   private readonly inScope = computed(() => this.access.covers(this.colleagues(), this.employee.id));
   canEditThis = computed(() => this.canEdit() && this.inScope());
@@ -509,6 +505,10 @@ export class EmployeeDetailsComponent implements OnInit {
   projects = signal<Project[]>([]);
   loaded = signal(false);
   busy = signal(false);
+  /** What was just decided about their time off, to confirm it once the request leaves the page. */
+  decided = signal<{ approved: boolean; text: string } | null>(null);
+  /** Why the API refused a decision or a removal. */
+  problem = signal('');
 
   private readonly requests = signal<TimeOffRequest[]>([]);
   private readonly colleagues = signal<Employee[]>([]);
@@ -561,7 +561,7 @@ export class EmployeeDetailsComponent implements OnInit {
    * previous person's documents, pay or balances on this one's profile.
    */
   private cancelLoads() {
-    for (const loading of [this.loading, this.documentsLoading, this.balancesLoading, this.payLoading, this.journeyLoading]) {
+    for (const loading of [this.loading, this.documentsLoading, this.balancesLoading, this.payLoading, this.journeyLoading, this.goalsLoading]) {
       loading?.unsubscribe();
     }
   }
@@ -573,6 +573,7 @@ export class EmployeeDetailsComponent implements OnInit {
     this.journey.set(null);
     this.pay.set(null);
     this.balances.set([]);
+    this.goals.set(null);
     this.loading = forkJoin({
       projects: this.projectService.getProjectsByEmployeeId(this.employee.id),
       employees: this.employeeService.getEmployees(),
@@ -603,10 +604,18 @@ export class EmployeeDetailsComponent implements OnInit {
       this.loadPay();
       this.loadJourney();
       this.loadDocuments();
+      this.loadGoals();
     });
   }
 
-  /** Pay is shown to the person, the leads above them, and HR. The API filters it the same way. */
+  private loadGoals() {
+    if (!this.isSelf() && !(this.canReview() && this.inScope())) return;
+    this.goalsLoading = this.performanceService.getGoals(this.employee.id).subscribe({
+      next: (goals) => this.goals.set([...goals].sort((a, b) => a.dueDate.localeCompare(b.dueDate))),
+      error: () => this.goals.set(null),
+    });
+  }
+
   private loadDocuments() {
     if (!this.isSelf() && !this.canManageDocs()) {
       this.documents.set(null);
@@ -622,7 +631,7 @@ export class EmployeeDetailsComponent implements OnInit {
   expiryNote(doc: DocumentRecord): string {
     const days = daysToExpiry(doc, toIsoDate(new Date()));
     if (days === null) return '';
-    return days < 0 ? ' · expired' : days <= 30 ? ` · expires in ${days} ${days === 1 ? 'day' : 'days'}` : '';
+    return days < 0 ? ', expired' : days <= 30 ? `, expires in ${days} ${days === 1 ? 'day' : 'days'}` : '';
   }
 
   /** The API only returns journeys the viewer may see, so an empty answer just means no card. */
@@ -644,6 +653,7 @@ export class EmployeeDetailsComponent implements OnInit {
     });
   }
 
+  /** Pay is shown to the person, the leads above them, and HR. The API filters it the same way. */
   private loadPay() {
     if (!this.isSelf() && !(this.canViewPay() && this.inScope())) {
       this.pay.set(null);
@@ -675,14 +685,17 @@ export class EmployeeDetailsComponent implements OnInit {
     });
   }
 
-  statusLabel(): string {
-    return this.employee.isAvailable ? 'In today' : (this.away()[this.employee.id] ?? 'Away');
+  /** "Available today.", or "Away: vacation until 19 Oct." */
+  availability(): string {
+    if (this.employee.isAvailable) return 'Available today.';
+    const reason = this.away()[this.employee.id];
+    return reason ? `Away: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}.` : 'Away today.';
   }
 
-  /** "Completed 3 Oct", "Due 20 Oct", or "No due date". */
+  /** "Finished 3 Oct", "Due 20 Oct", or "No due date". */
   dueLabel(enrollment: Enrollment): string {
     if (enrollment.status === 'Completed') {
-      return enrollment.completedAt ? `Completed ${formatDay(enrollment.completedAt)}` : 'Completed';
+      return enrollment.completedAt ? `Finished ${formatDay(enrollment.completedAt)}` : 'Finished';
     }
     return enrollment.dueDate ? `Due ${formatDay(enrollment.dueDate)}` : 'No due date';
   }
@@ -695,15 +708,58 @@ export class EmployeeDetailsComponent implements OnInit {
 
   resolve(request: TimeOffRequest, status: 'Approved' | 'Rejected') {
     this.busy.set(true);
-    const action = status === 'Approved'
+    this.problem.set('');
+    const approved = status === 'Approved';
+    const action = approved
       ? this.timeOffRequestService.approveRequest(request.id)
       : this.timeOffRequestService.rejectRequest(request.id);
     action.subscribe({
       next: () => {
         this.busy.set(false);
+        this.decided.set({
+          approved,
+          text: `${approved ? 'Approved' : 'Declined'} ${absenceType(request.type).toLowerCase()} for ${this.fullName}, ${formatRange(request.startDate, request.endDate)}.`,
+        });
         this.load();
       },
-      error: () => this.busy.set(false),
+      error: (error: HttpErrorResponse) => this.fail(error),
+    });
+  }
+
+  private fail(error: HttpErrorResponse) {
+    this.busy.set(false);
+    this.decided.set(null);
+    this.problem.set(error.error?.message ?? 'Nothing was changed. Try again.');
+  }
+
+  confirmDialog: Type<unknown> | null = null;
+  confirmInputs: Record<string, unknown> = {};
+
+  async confirmRemoval() {
+    const { firstName, isAvailable, id } = this.employee;
+    const dialog = await import('../../shared/components/confirmation-dialog.component');
+    this.confirmDialog = dialog.ConfirmationDialogComponent;
+    this.confirmInputs = {
+      title: `Remove ${this.fullName}?`,
+      message: `This removes ${firstName} from People, along with their time off history and their place on every project. You can't undo it.`,
+      confirmLabel: 'Remove person',
+      cancelLabel: `Keep ${firstName}`,
+      // Away people are the ones most likely being removed by mistake.
+      note: isAvailable ? '' : `${firstName} is away right now. ${this.availability()}`,
+      destructive: true,
+      onConfirm: () => this.remove(id),
+      onClose: () => (this.confirmDialog = null),
+    };
+    // The lazy import resolves outside zone.js's tracking, so ask for a render.
+    this.changeDetector.markForCheck();
+  }
+
+  private remove(id: number) {
+    this.busy.set(true);
+    this.problem.set('');
+    this.employeeService.deleteEmployee(id).subscribe({
+      next: () => this.router.navigate(['/employees/list']),
+      error: (error: HttpErrorResponse) => this.fail(error),
     });
   }
 }

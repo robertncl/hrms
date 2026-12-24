@@ -18,7 +18,6 @@ import { CompensationService } from 'src/app/services/compensation.service';
 import { EmployeeService } from 'src/app/services/employee.service';
 import { PermissionsService } from 'src/app/services/permissions.service';
 import { AccessScope } from 'src/app/services/access-scope.service';
-import { PeopleSectionsComponent } from 'src/app/shared/components/people-sections.component';
 import { enableLightDismissFallback } from 'src/app/shared/functions/light-dismiss';
 import { toIsoDate } from 'src/app/shared/functions/dates';
 import { ChangeWindow, changeWindow, coveragesOf, electionProblem, electionsFor, monthlyCost, totalMonthly, windowProblem } from 'src/app/shared/functions/benefits';
@@ -34,7 +33,6 @@ type Draft = { category: BenefitCategory; planId: number | null; coverage: Cover
   selector: 'app-benefits',
   template: `
     <div class="page">
-      <app-people-sections />
       <div class="page-header">
         <div>
           <h1>Benefits</h1>
@@ -302,7 +300,6 @@ type Draft = { category: BenefitCategory; planId: number | null; coverage: Cover
     .preview { margin: 0; font-size: var(--acme-text-sm); color: var(--acme-color-text-muted); }
     .preview.is-problem { color: var(--acme-color-danger); }
   `,
-  imports: [PeopleSectionsComponent],
 })
 export class BenefitsComponent {
   /** `?employeeId=` from a profile: HR opens on that person. */

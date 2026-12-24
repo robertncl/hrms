@@ -6,14 +6,7 @@
    onto ACME semantic tokens and adds the shared patterns the People screens
    need: decision queues, absence timelines, the hiring board, filter chips.
 
-   Layer 3 is styles/modernist.css, listed after this file in angular.json so
-   it wins on equal specificity. It re-points the --acme-* tokens onto the
-   Modernist design system and squares off the shapes that system defines
-   differently (rules instead of cards, 44px controls, no shadows). Keep this
-   file token-driven and that layer stays enough to retheme the whole app;
-   the notes below describe layer 1's intent, which layer 3 overrides.
-
-   Rules carried over from the design system (v5):
+   Rules carried over from the design system (v6):
    - Light theme only. No prefers-color-scheme, no data-theme switch.
    - Every colour has one job: ink fills the one primary action per view,
      Blue marks what you can interact with (links, focus, selection),
@@ -31,12 +24,18 @@
      hairline. */
   --app-hairline: var(--acme-color-border);
   /* The 56px app bar, and the 1200px container the pages centre in. */
-  --app-topbar-h: 3.5rem;
+  --app-topbar-h: calc(3.5rem + var(--acme-safe-top));
+  /* Room the phone tab bar takes at the bottom edge; nothing from 640px. */
+  --app-tabbar-h: 0px;
   --app-content-max: 1200px;
 
-  /* Control heights used across the screens. */
-  --app-control-h: 40px;
-  --app-control-h-sm: 32px;
+  /* Control heights follow the system's, so they rise to 48px and 44px on
+     touch screens without a rule of our own. */
+  --app-control-h: var(--acme-control-md);
+  --app-control-h-sm: var(--acme-control-sm);
+}
+@media (max-width: 639.98px) {
+  :root { --app-tabbar-h: calc(3.5rem + var(--acme-safe-bottom)); }
 }
 
 /* ---------- Base overrides ---------- */
@@ -82,18 +81,18 @@ fieldset { min-inline-size: 0; }
   display: grid;
   /* minmax(0, …) so wide content can't stretch the page past the viewport. */
   grid-template-columns: minmax(0, 1fr);
-  gap: var(--acme-space-8);
+  gap: var(--acme-space-6);
   align-content: start;
-  /* Centred 1200px container with 24px gutters under the app bar. */
-  padding: var(--acme-space-12) var(--acme-space-6) var(--acme-space-16);
-  max-width: calc(var(--app-content-max) + 2 * var(--acme-space-6));
+  /* Centred 1200px container; the gutter is the system's, 16 to 32px. */
+  padding: var(--acme-space-8) var(--acme-gutter) var(--acme-space-12);
+  max-width: calc(var(--app-content-max) + 2 * var(--acme-gutter));
   margin-inline: auto;
 }
 
-.page.narrow { max-width: calc(960px + 2 * var(--acme-space-6)); }
+.page.narrow { max-width: calc(960px + 2 * var(--acme-gutter)); }
 
 /* Pages that own their padding (full-bleed heroes). */
-.page.bleed { padding: 0; gap: 0; }
+.page.bleed { max-width: none; padding: 0; gap: 0; }
 
 .page-header {
   display: flex;
@@ -105,7 +104,7 @@ fieldset { min-inline-size: 0; }
 
 .page-header h1 { margin: 0; letter-spacing: var(--acme-tracking-tight); }
 .page-header p {
-  margin-top: var(--acme-space-2);
+  margin-top: var(--acme-space-1);
   font-size: var(--acme-text-md);
   color: var(--acme-color-text-muted);
 }
@@ -148,14 +147,21 @@ fieldset { min-inline-size: 0; }
 /* Cards that host full-width rows manage their own padding. */
 .card.flush { padding: 0; overflow: hidden; }
 
+/* A card's title is 16/600: the page's h1 stays the one large thing. */
 .card > h2,
-.card-title { margin: 0 0 var(--acme-space-4); }
+.card-title,
+.card-header h2 {
+  margin: 0 0 var(--acme-space-4);
+  font-size: var(--acme-text-md);
+  line-height: var(--acme-leading-snug);
+}
 
 .card-header {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--acme-space-4);
+  flex-wrap: wrap;
+  gap: var(--acme-space-1) var(--acme-space-3);
   margin-bottom: var(--acme-space-4);
 }
 .card-header h2 { margin: 0; }
@@ -164,8 +170,6 @@ fieldset { min-inline-size: 0; }
   padding: var(--acme-space-5) var(--acme-space-5) var(--acme-space-3);
   margin-bottom: 0;
 }
-.card-header h2 { font-size: var(--acme-text-md); }
-.card.flush .card-header h2 { font-size: var(--acme-text-lg); }
 
 .grid {
   display: grid;
@@ -279,8 +283,10 @@ fieldset { min-inline-size: 0; }
 .btn-sm {
   min-height: var(--app-control-h-sm);
   padding: 0 var(--acme-space-3);
-  font-size: var(--acme-text-sm);
+  font-size: var(--acme-text-xs);
 }
+
+.btn-block { width: 100%; }
 
 .btn-icon {
   padding: 0;
@@ -308,7 +314,7 @@ fieldset { min-inline-size: 0; }
   background: var(--acme-color-surface-raised);
   box-shadow: var(--acme-shadow-sm);
   color: var(--acme-color-text);
-  font: 400 var(--acme-text-sm) / var(--acme-leading-normal) var(--acme-font-sans);
+  font: 400 var(--acme-input-text) / var(--acme-leading-normal) var(--acme-font-sans);
   transition: border-color var(--acme-duration-base) var(--acme-ease-out);
 }
 
@@ -329,7 +335,7 @@ fieldset { min-inline-size: 0; }
 
 .field {
   display: grid;
-  gap: var(--acme-space-1);
+  gap: var(--acme-space-2);
   align-content: start;
 }
 
@@ -402,12 +408,12 @@ fieldset { min-inline-size: 0; }
 /* Sticky save bar at the bottom of a long form. */
 .form-bar {
   position: sticky;
-  bottom: 0;
+  bottom: var(--app-tabbar-h);
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: var(--acme-space-2);
-  padding: var(--acme-space-4) var(--acme-space-12);
+  padding: var(--acme-space-4) var(--acme-gutter);
   background: var(--acme-color-surface-raised);
   border-top: 1px solid var(--app-hairline);
 }
@@ -424,6 +430,33 @@ fieldset { min-inline-size: 0; }
 .toolbar .input { width: auto; flex: 0 1 320px; }
 .toolbar select.input { flex: 0 1 12rem; }
 .toolbar .push { margin-left: auto; }
+
+/* A button that reads as a link, for actions inside a sentence or a list. */
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--acme-color-link);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.link-btn:hover { color: var(--acme-color-link-hover); text-decoration: underline; }
+
+/* List rows keep to one line each; the page they open has the full text. */
+.acme-list__title,
+.acme-list__meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Filters with their labels above them, on one baseline. */
+.filter-stack { display: grid; gap: var(--acme-space-4); }
+.filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--acme-space-4);
+}
+.filter-row .grow { flex: 1 1 280px; max-width: 400px; }
+.filter-row .acme-switch { min-height: var(--app-control-h); }
 
 /* Search box with a leading icon. */
 .search {
@@ -447,7 +480,7 @@ fieldset { min-inline-size: 0; }
   background: none;
   padding: 0;
   color: var(--acme-color-text);
-  font: 400 var(--acme-text-sm) / var(--acme-leading-normal) var(--acme-font-sans);
+  font: 400 var(--acme-input-text) / var(--acme-leading-normal) var(--acme-font-sans);
 }
 .search input:focus { outline: none; }
 
@@ -475,7 +508,7 @@ fieldset { min-inline-size: 0; }
 
 .chip[aria-pressed='true'],
 .chip.is-active {
-  border-color: var(--acme-blue-200);
+  border-color: var(--acme-color-info-border);
   background: var(--acme-color-selected-soft);
   color: var(--acme-color-selected);
 }
@@ -489,7 +522,9 @@ fieldset { min-inline-size: 0; }
   display: flex;
   align-items: center;
   gap: var(--acme-space-4);
-  border-bottom: 1px solid var(--acme-color-border);
+  /* Drawn inside the box: a real border sits outside the scroll area, where
+     half of the selected tab's 2px indicator would be cut off. */
+  box-shadow: inset 0 -1px 0 var(--acme-color-border);
   font: 500 var(--acme-text-sm) / 1.5 var(--acme-font-sans);
   overflow-x: auto;
   scrollbar-width: none;
@@ -499,9 +534,9 @@ fieldset { min-inline-size: 0; }
   display: inline-flex;
   align-items: center;
   gap: var(--acme-space-1);
+  min-block-size: var(--acme-hit-min);
   padding: var(--acme-space-2) 0;
   white-space: nowrap;
-  margin-bottom: -1px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: none;
@@ -534,7 +569,6 @@ fieldset { min-inline-size: 0; }
 .card.flush > .tabs {
   gap: var(--acme-space-4);
   padding: 0 var(--acme-space-5);
-  border-bottom-color: var(--app-hairline);
 }
 .card.flush > .tabs .push { margin-left: auto; }
 
@@ -553,7 +587,7 @@ fieldset { min-inline-size: 0; }
   width: 7px;
   height: 7px;
   border-radius: var(--acme-radius-full);
-  background: var(--acme-gray-300);
+  background: var(--acme-color-border-control);
 }
 /* Away and clashing are warnings, not danger: amber ink plus the label. */
 .status.is-away { color: var(--acme-color-warning); }
@@ -831,26 +865,26 @@ table.data-table {
 }
 .timeline .t-head.centred { text-align: center; }
 
-/* Approved absence: the info set (soft fill, soft text, hairline). */
+/* Approved absence: a neutral solid bar. Blue is kept for what you can act
+   on and amber for warnings, and a booked holiday is neither. */
 .timeline .t-bar {
   height: 24px;
   padding: 0 var(--acme-space-2);
-  border: 1px solid var(--acme-color-info-border);
+  border: 1px solid var(--acme-color-border-strong);
   border-radius: var(--acme-radius-sm);
-  background: var(--acme-color-info-soft);
-  color: var(--acme-color-info-soft-text);
-  font: 500 var(--acme-text-xs) / 22px var(--acme-font-sans);
+  background: var(--acme-color-surface-hover);
+  color: var(--acme-color-text);
+  font: 400 var(--acme-text-xs) / 22px var(--acme-font-sans);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* A request still waiting: the warning set with a dashed edge, and the bar's
-   label says so — never fill alone. */
+/* A request still waiting: an open bar with a dashed edge, and its label says
+   so. */
 .timeline .t-bar.is-pending {
-  background: var(--acme-color-warning-soft);
-  border: 1px dashed var(--acme-color-warning);
-  color: var(--acme-color-warning-soft-text);
+  background: var(--acme-color-canvas);
+  border-style: dashed;
 }
 
 .timeline .t-today {
@@ -858,7 +892,7 @@ table.data-table {
   top: var(--acme-space-5);
   bottom: 0;
   width: 2px;
-  background: var(--acme-color-primary);
+  background: var(--acme-color-data-highlight);
 }
 
 .legend {
@@ -873,70 +907,59 @@ table.data-table {
   width: 12px;
   height: 12px;
   border-radius: var(--acme-radius-sm);
-  border: 1px solid var(--acme-color-info);
-  background: var(--acme-color-info-soft);
+  border: 1px solid var(--acme-color-border-strong);
+  background: var(--acme-color-surface-hover);
 }
-.legend .swatch.is-pending {
-  background: var(--acme-color-warning-soft);
-  border: 1px dashed var(--acme-color-warning);
-}
-.legend .swatch.is-today { width: 2px; border-radius: 0; background: var(--acme-color-primary); }
+.legend .swatch.is-pending { background: var(--acme-color-canvas); border-style: dashed; }
+.legend .swatch.is-today { width: 2px; border: 0; border-radius: 0; background: var(--acme-color-data-highlight); }
 
 /* ---------- Hiring board ---------- */
 .board {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(200px, 1fr));
   gap: var(--acme-space-4);
   align-items: start;
+  /* Below five full columns the board scrolls sideways, not the page. */
+  overflow-x: auto;
 }
 
 .board-col {
   display: grid;
   gap: var(--acme-space-3);
   align-content: start;
-  min-height: 32rem;
   padding: var(--acme-space-3);
-  border-radius: var(--acme-radius-lg);
+  border: 1px solid var(--acme-color-border);
+  border-radius: var(--acme-radius-xl);
   background: var(--acme-color-surface);
 }
 
 .board-col > header {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  padding: 0.125rem var(--acme-space-1) var(--acme-space-1);
-  font: 600 var(--acme-text-sm) / 1.2 var(--acme-font-sans);
-  letter-spacing: var(--acme-tracking-snug);
+  gap: var(--acme-space-3);
 }
-.board-col > header > .count { color: var(--acme-color-text-muted); font-size: var(--acme-text-xs); }
+.board-col > header h2 { margin: 0; font-size: var(--acme-text-md); line-height: var(--acme-leading-snug); }
+.board-col > header > .count { color: var(--acme-color-text-muted); font-size: var(--acme-text-sm); }
 
 .board-card {
   display: grid;
   gap: var(--acme-space-3);
-  padding: var(--acme-space-3);
+  padding: var(--acme-space-4);
   border: 1px solid var(--acme-color-border);
   border-radius: var(--acme-radius-lg);
   background: var(--acme-color-surface-raised);
   box-shadow: var(--acme-shadow-sm);
   color: inherit;
+  font-size: var(--acme-text-sm);
   text-decoration: none;
   transition:
     border-color var(--acme-duration-base) var(--acme-ease-out),
     box-shadow var(--acme-duration-base) var(--acme-ease-out);
 }
-.board-card:hover { border-color: var(--acme-color-border-control); box-shadow: var(--acme-shadow-md); }
-.board-card[aria-current='true'] { outline: 2px solid var(--acme-color-selected); outline-offset: -2px; }
-
-.board-card .b-meta {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--acme-space-2);
-  font-size: var(--acme-text-xs);
-  color: var(--acme-color-text-muted);
-}
-.board-card .b-meta .is-late { color: var(--acme-color-warning); font-weight: 500; }
-.board-card .b-meta .age { color: var(--acme-color-text-subtle); }
+.board-card:hover { border-color: var(--acme-color-border-control); box-shadow: var(--acme-shadow-md); color: inherit; }
+/* Inside the card: the board scrolls, so a ring outside it would be cut. */
+.board-card:focus-visible { outline-offset: -2px; }
 
 /* ---------- Stage progress (candidate panel) ---------- */
 .stages {
@@ -948,7 +971,7 @@ table.data-table {
 .stages > li { display: grid; gap: var(--acme-space-2); list-style: none; }
 .stages .s-bar { height: 4px; border-radius: var(--acme-radius-full); background: var(--acme-color-surface); }
 .stages .s-label { font: 500 var(--acme-text-xs) / 1.2 var(--acme-font-sans); color: var(--acme-color-text-subtle); }
-.stages > li.is-done .s-bar { background: var(--acme-gray-400); }
+.stages > li.is-done .s-bar { background: var(--acme-color-data); }
 .stages > li.is-done .s-label { color: var(--acme-color-text-muted); }
 .stages > li.is-current .s-bar { background: var(--acme-color-selected); }
 .stages > li.is-current .s-label { color: var(--acme-color-selected); }
@@ -1095,7 +1118,7 @@ dialog > p { margin-bottom: var(--acme-space-4); font-size: var(--acme-text-sm);
   border-radius: var(--acme-radius-full);
   overflow: hidden;
   background: var(--acme-color-surface-hover);
-  color: var(--acme-gray-700);
+  color: var(--acme-color-text-muted);
   font: 600 calc(var(--size) * 0.36) / 1 var(--acme-font-sans);
 }
 
@@ -1112,7 +1135,7 @@ dialog > p { margin-bottom: var(--acme-space-4); font-size: var(--acme-text-sm);
 .details-list {
   display: grid;
   /* minmax(0, …) so a long email address wraps instead of widening the card. */
-  grid-template-columns: 110px minmax(0, 1fr);
+  grid-template-columns: 112px minmax(0, 1fr);
   gap: var(--acme-space-3) var(--acme-space-4);
   margin: 0;
   font-size: var(--acme-text-sm);
@@ -1125,14 +1148,10 @@ dialog > p { margin-bottom: var(--acme-space-4); font-size: var(--acme-text-sm);
 @media (max-width: 1100px) {
   .split,
   .split.even { grid-template-columns: minmax(0, 1fr); }
-  .board { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .board-col { min-height: 0; }
   .form-sections { grid-template-columns: minmax(0, 1fr); gap: var(--acme-space-4); }
 }
 
 @media (max-width: 860px) {
-  .page { padding: var(--acme-space-8) var(--acme-space-5) var(--acme-space-12); }
-  .form-bar { padding-inline: var(--acme-space-5); }
   .panel.panel-popover {
     inset: var(--acme-space-3);
     width: auto;
@@ -1178,8 +1197,9 @@ dialog > p { margin-bottom: var(--acme-space-4); font-size: var(--acme-text-sm);
   .data-table.stack .person { margin-bottom: var(--acme-space-1); }
 }
 
-@media (max-width: 640px) {
-  .page { padding: var(--acme-space-6) var(--acme-space-4) var(--acme-space-10); }
+@media (max-width: 639.98px) {
+  .page { padding-block: var(--acme-space-5) var(--acme-space-10); }
+  h1 { font-size: var(--acme-text-2xl); }
   .board { grid-template-columns: minmax(0, 1fr); }
   .row-item {
     grid-template-columns: 36px minmax(0, 1fr);

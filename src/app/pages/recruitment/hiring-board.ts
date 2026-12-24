@@ -19,7 +19,7 @@ export type BoardCard = {
   note: string;
   /** True when the note reports something overdue. */
   late: boolean;
-  /** Compact time in pipeline, e.g. "4d". */
+  /** Time in the pipeline, e.g. "Applied 4 days ago". */
   age: string;
 };
 
@@ -32,7 +32,7 @@ export type BoardColumn = {
 function age(candidate: Candidate, today: Date): string {
   if (!candidate.appliedAt) return '';
   const days = Math.max(0, Math.round((midnight(today).getTime() - parseDay(candidate.appliedAt)) / DAY_MS));
-  return `${days}d`;
+  return days === 0 ? 'Applied today' : `Applied ${days} ${days === 1 ? 'day' : 'days'} ago`;
 }
 
 /**
@@ -67,12 +67,12 @@ function note(
 
     case 'Offer sent':
       return {
-        note: candidate.rating ? `Rated ${candidate.rating} · send offer` : 'Send offer',
+        note: candidate.rating ? `Rated ${candidate.rating} of 5, send offer` : 'Send offer',
         late: false,
       };
 
     case 'Onboarding':
-      return { note: 'Accepted · onboarding', late: false };
+      return { note: 'Offer accepted', late: false };
 
     default:
       return { note: '', late: false };
@@ -98,7 +98,7 @@ export function buildBoard(
         return {
           candidate,
           name: `${candidate.firstName} ${candidate.lastName}`,
-          role: `${candidate.position} · ${String(candidate.level).toLowerCase()}`,
+          role: `${candidate.position}, ${String(candidate.level).toLowerCase()}`,
           note: text,
           late,
           age: age(candidate, today),

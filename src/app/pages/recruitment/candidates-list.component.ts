@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
+import { Component, ElementRef, computed, inject, input, linkedSignal, signal, viewChildren } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
@@ -7,7 +7,8 @@ import { Candidate } from 'src/app/infrastructure/types/candidate';
 import { CandidateService } from 'src/app/services/candidate.service';
 import { EmployeeService } from 'src/app/services/employee.service';
 import { AvatarComponent } from 'src/app/shared/components/avatar.component';
-import { IconComponent } from 'src/app/shared/components/icon.component';
+import { StatusIconComponent } from 'src/app/shared/components/status-icon.component';
+import { tabKeyTarget } from 'src/app/shared/functions/tab-keys';
 import { candidateStage, candidateTone } from 'src/app/shared/functions/status-badge';
 import { buildBoard } from './hiring-board';
 
@@ -22,38 +23,42 @@ const ROLES = ['Developer', 'Designer', 'QA', 'Manager'];
           <h1>Hiring</h1>
           <p>{{ summary() }}</p>
         </div>
-        <div class="page-actions">
-          <button class="btn" type="button" (click)="view.set(view() === 'board' ? 'list' : 'board')">
-            {{ view() === 'board' ? 'List view' : 'Board view' }}
-          </button>
-        </div>
       </div>
 
-      <div class="toolbar">
-        <div class="search">
-          <app-icon name="search" [size]="16" />
-          <label class="visually-hidden" for="candidate-search">Search candidates by name</label>
-          <input id="candidate-search" type="search" placeholder="Search by name"
-            [value]="search()" (input)="search.set($any($event.target).value)" />
-        </div>
-
-        <div class="chips">
-          @for (chip of chips(); track chip.role) {
-            <button class="chip" type="button" [attr.aria-pressed]="roleFilter() === chip.role"
-              (click)="roleFilter.set(chip.role)">{{ chip.label }} {{ chip.count }}</button>
+      <div class="filter-stack">
+        <div class="tabs" role="tablist" aria-label="Candidate views">
+          @for (tab of views; track tab.id; let i = $index) {
+            <button #viewTab class="tab" type="button" role="tab" [id]="'hiring-tab-' + tab.id"
+              aria-controls="hiring-panel" [attr.aria-selected]="view() === tab.id"
+              [tabIndex]="view() === tab.id ? 0 : -1"
+              (click)="view.set(tab.id)" (keydown)="onTabKey($event, i)">{{ tab.label }}</button>
           }
         </div>
-
-        @if (rejectedCount()) {
-          <span class="push small muted">
-            {{ rejectedCount() }} rejected ·
-            <button class="link-btn" type="button" (click)="showRejected.set(!showRejected())">
-              {{ showRejected() ? 'hide' : 'show' }}
-            </button>
-          </span>
-        }
+        <div class="filter-row" role="search" aria-label="Filter candidates">
+          <div class="field grow">
+            <label for="candidate-search">Search</label>
+            <input id="candidate-search" type="search" placeholder="Candidate name"
+              [value]="search()" (input)="search.set($any($event.target).value)" />
+          </div>
+          <div class="field">
+            <label for="candidate-role">Role</label>
+            <select id="candidate-role" (change)="roleFilter.set($any($event.target).value)">
+              <option value="" [selected]="!roleFilter()">All roles</option>
+              @for (role of roles; track role) {
+                <option [value]="role" [selected]="role === roleFilter()">{{ role }}</option>
+              }
+            </select>
+          </div>
+          @if (view() === 'list' && rejectedCount()) {
+            <label class="acme-switch">
+              <input type="checkbox" role="switch" [checked]="showRejected()" (change)="showRejected.set($any($event.target).checked)" />
+              <span>Show {{ rejectedCount() }} rejected</span>
+            </label>
+          }
+        </div>
       </div>
 
+      <div id="hiring-panel" role="tabpanel" [attr.aria-labelledby]="'hiring-tab-' + view()">
       @if (!loaded()) {
         <p class="loading">Loading candidates…</p>
       } @else if (view() === 'board') {
@@ -61,25 +66,26 @@ const ROLES = ['Developer', 'Designer', 'QA', 'Manager'];
           @for (column of board(); track column.title) {
             <section class="board-col" [attr.aria-label]="column.title + ': ' + column.cards.length">
               <header>
-                <span>{{ column.title }}</span>
+                <h2>{{ column.title }}</h2>
                 <span class="count">{{ column.cards.length }}</span>
               </header>
               @for (card of column.cards; track card.candidate.id) {
                 <a class="board-card" [routerLink]="['/recruitment/candidates', card.candidate.id]">
-                  <div class="person">
-                    <app-avatar [name]="card.name" size="1.875rem" />
-                    <div>
-                      <span class="b-name">{{ card.name }}</span>
-                      <span class="muted">{{ card.role }}</span>
-                    </div>
-                  </div>
-                  <div class="b-meta">
-                    <span [class.is-late]="card.late">{{ card.note }}</span>
-                    <span class="age">{{ card.age }}</span>
-                  </div>
+                  <span class="who">
+                    <span class="b-name">{{ card.name }}</span>
+                    <span class="caption">{{ card.role }}</span>
+                  </span>
+                  @if (card.late) {
+                    <span><span class="badge badge-critical"><app-status-icon variant="danger" [size]="12" /> {{ card.note }}</span></span>
+                  } @else {
+                    <span>{{ card.note }}</span>
+                  }
+                  @if (card.age) {
+                    <span class="caption">{{ card.age }}</span>
+                  }
                 </a>
               } @empty {
-                <p class="col-empty">Nothing here.</p>
+                <p class="small muted">Nobody here.</p>
               }
             </section>
           }
@@ -87,13 +93,14 @@ const ROLES = ['Developer', 'Designer', 'QA', 'Manager'];
       } @else {
         <div class="table-wrap">
           <table class="data-table stack">
+            <caption class="visually-hidden">Candidates</caption>
             <thead>
               <tr>
                 <th scope="col">Name</th>
                 <th scope="col">Email</th>
                 <th scope="col">Role</th>
                 <th scope="col">Stage</th>
-                <th scope="col">Applied</th>
+                <th scope="col" class="num">Applied</th>
               </tr>
             </thead>
             <tbody>
@@ -109,7 +116,7 @@ const ROLES = ['Developer', 'Designer', 'QA', 'Manager'];
                   </td>
                   <td class="muted" data-label="Email">{{ candidate.email }}</td>
                   <td data-label="Role">
-                    {{ candidate.position }} <span class="muted">{{ candidate.level }}</span>
+                    {{ candidate.position }}, {{ candidate.level.toLowerCase() }}
                   </td>
                   <td data-label="Stage">
                     <span [class]="'badge badge-' + tone(candidate)">{{ stageLabel(candidate) }}</span>
@@ -123,33 +130,20 @@ const ROLES = ['Developer', 'Designer', 'QA', 'Manager'];
           </table>
         </div>
       }
+      </div>
     </div>
     `,
   styles: `
-    .link-btn {
-      border: 0;
-      padding: 0;
-      background: none;
-      color: var(--acme-color-link);
-      font-family: inherit;
-      font-size: inherit;
-      font-weight: 600;
-      cursor: pointer;
-    }
-    .link-btn:hover { text-decoration: underline; }
-
-    .b-name { font-size: var(--acme-text-sm); font-weight: 600; }
-    .board-card .person { gap: var(--acme-space-2); }
-    .board-card .muted { font-size: var(--acme-text-xs); }
-
-    .col-empty {
-      padding: var(--acme-space-3) var(--acme-space-1);
-      font-size: var(--acme-text-xs);
-      color: var(--acme-color-text-subtle);
+    .who { display: grid; gap: 2px; }
+    .b-name { font-weight: 600; }
+    .caption { font-size: var(--acme-text-xs); color: var(--acme-color-text-muted); }
+    th.num { text-align: end; }
+    @media (min-width: 860.02px) {
+      td.num { text-align: end; }
     }
   `,
   standalone: true,
-  imports: [DatePipe, RouterLink, AvatarComponent, IconComponent],
+  imports: [DatePipe, RouterLink, AvatarComponent, StatusIconComponent],
 })
 export class CandidatesListComponent {
   private readonly candidateService = inject(CandidateService);
@@ -167,6 +161,8 @@ export class CandidatesListComponent {
   roleFilter = signal('');
   showRejected = signal(false);
   view = signal<'board' | 'list'>('board');
+  readonly views = [{ id: 'board', label: 'Board' }, { id: 'list', label: 'List' }] as const;
+  private readonly viewTabs = viewChildren<ElementRef<HTMLButtonElement>>('viewTab');
 
   private readonly result = toSignal(
     forkJoin({
@@ -180,20 +176,6 @@ export class CandidatesListComponent {
   private readonly candidates = computed(() => this.result()?.candidates ?? []);
 
   rejectedCount = computed(() => this.candidates().filter((c) => c.status === 'Rejected').length);
-
-  chips = computed(() => {
-    const candidates = this.inPlay();
-    return [
-      { role: '', label: 'All roles', count: candidates.length },
-      ...this.roles
-        .map((role) => ({
-          role,
-          label: role,
-          count: candidates.filter((c) => c.position === role).length,
-        }))
-        .filter((chip) => chip.count > 0),
-    ];
-  });
 
   /** Everyone still moving through the pipeline, rejected ones aside. */
   private readonly inPlay = computed(() =>
@@ -234,4 +216,13 @@ export class CandidatesListComponent {
       ? `${inPlay} ${late} ${late === 1 ? 'is' : 'are'} waiting on interview scores.`
       : inPlay;
   });
+
+  /** Arrow keys, Home and End move between the views. */
+  onTabKey(event: KeyboardEvent, index: number) {
+    const next = tabKeyTarget(event.key, index, this.views.length);
+    if (next === null) return;
+    event.preventDefault();
+    this.view.set(this.views[next].id);
+    this.viewTabs()[next]?.nativeElement.focus();
+  }
 }

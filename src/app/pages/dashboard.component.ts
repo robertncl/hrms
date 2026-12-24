@@ -8,7 +8,11 @@ import { AuthService } from '../services/auth.service';
 import { PermissionsService } from '../services/permissions.service';
 import { Employee } from '../infrastructure/types/employee';
 import { AvatarComponent } from '../shared/components/avatar.component';
+import { AlertComponent } from '../shared/components/alert.component';
+import { IconComponent } from '../shared/components/icon.component';
 import { StatusIconComponent } from '../shared/components/status-icon.component';
+import { compactWindow } from '../shared/functions/compact-window';
+import { tabKeyTarget } from '../shared/functions/tab-keys';
 import { candidateStage } from '../shared/functions/status-badge';
 import { awayLabels } from './employees/people-table';
 import { QueueItem, QueueKind, countByKind } from './home/decision-queue';
@@ -17,7 +21,7 @@ import { WeekBar, nextWeekBars, nextWeekDays, nextWeekRange } from './home/week-
 const POSITIONS: Employee['position'][] = ['Developer', 'Designer', 'QA', 'Manager'];
 const PIPELINE_STAGES = ['CV evaluation', 'Interview preparation', 'Interview Feedback', 'Offer sent', 'Onboarding'];
 const PIPELINE_LABELS = ['New', 'Interview', 'Feedback', 'Offer', 'Onboarding'];
-const VISIBLE_QUEUE = 6;
+const VISIBLE_QUEUE = 8;
 
 /** "A, B and C". */
 function listJoin(parts: string[]): string {
@@ -27,8 +31,9 @@ function listJoin(parts: string[]): string {
 /**
  * Home, built to the ACME People design: the day's context and greeting, an
  * info alert naming who is out today, then the decision queue (underline tabs
- * with counts, status badges with their glyphs) beside a rail of cards for
- * next week's absences, the team and the hiring pipeline.
+ * with counts, one action per row) beside a rail of cards for next week's
+ * absences, the team and the hiring pipeline. On phones the queue is a list
+ * that leads with what can't wait, and each row opens the page it's decided on.
  */
 @Component({
   selector: 'app-dashboard',
@@ -36,7 +41,7 @@ function listJoin(parts: string[]): string {
     <div class="page">
       <div class="page-header">
         <div class="intro">
-          <span class="kicker">{{ today | date: 'EEEE, d MMMM' }}</span>
+          <span class="kicker">{{ today | date: 'EEEE d MMMM' }}</span>
           <h1>{{ greeting() }}</h1>
           <p>{{ summary() }}</p>
         </div>
@@ -54,36 +59,59 @@ function listJoin(parts: string[]): string {
       </div>
 
       @if (data(); as data) {
-        @if (outToday(); as out) {
-          <div class="acme-alert" role="status">
-            <span class="acme-alert__icon"><app-status-icon variant="info" /></span>
-            <div>
-              <p class="acme-alert__title">{{ out.title }}</p>
-              <p>{{ out.body }}</p>
-            </div>
-          </div>
-        }
-
         @if (refused()) {
-          <p class="alert alert-error" role="alert">{{ refused() }}</p>
+          <app-alert variant="danger" heading="Not approved"><p>{{ refused() }}</p></app-alert>
         }
 
         @if (approved()) {
-          <div class="acme-alert acme-alert--success" role="status">
-            <span class="acme-alert__icon"><app-status-icon variant="success" /></span>
-            <div>
-              <p class="acme-alert__title">Saved.</p>
-              <p>{{ approved() }}</p>
-            </div>
-          </div>
+          <app-alert variant="success" heading="Saved"><p>{{ approved() }}</p></app-alert>
+        } @else if (outToday(); as out) {
+          <app-alert [heading]="out.title"><p>{{ compact() ? out.names : out.body }}</p></app-alert>
         }
 
         <div class="layout">
+          @if (compact()) {
+            <section class="phone-queue" aria-labelledby="queue-title">
+              <h2 id="queue-title">{{ phoneTitle() }}</h2>
+              @if (phoneQueue().length) {
+                <ul class="acme-list" role="list">
+                  @for (item of phoneQueue(); track item.id) {
+                    <li>
+                      <a class="acme-list__row" [routerLink]="item.link">
+                        <app-avatar [name]="item.name" size="2.25rem" />
+                        <span class="acme-list__body">
+                          <span class="acme-list__title">{{ item.name }}</span>
+                          <span class="acme-list__meta">{{ item.what }}</span>
+                        </span>
+                        @if (item.tag) {
+                          <span class="badge" [class.badge-warning]="item.tone === 'warning'"
+                            [class.badge-critical]="item.tone === 'danger'">
+                            @if (item.tone) {
+                              <app-status-icon [variant]="item.tone" [size]="12" />
+                            }
+                            {{ item.tag }}
+                          </span>
+                        }
+                        <app-icon class="acme-list__chevron" name="chevron-right" [size]="20" />
+                      </a>
+                    </li>
+                  }
+                </ul>
+                @if (queue().length > phoneQueue().length) {
+                  <button class="btn btn-block" type="button" (click)="showAll.set(true)">
+                    Show {{ queue().length - phoneQueue().length }} more
+                  </button>
+                }
+              } @else {
+                <p class="empty-state">Nothing waiting on you. Enjoy it while it lasts.</p>
+              }
+            </section>
+          } @else {
           <section class="card flush queue" aria-labelledby="queue-title">
             <div class="queue-head">
               <div class="card-header">
                 <h2 id="queue-title">Needs your decision</h2>
-                <span class="small muted">Soonest first</span>
+                <span class="small muted">Most urgent first</span>
               </div>
               <div class="tabs" role="tablist" aria-label="Filter decisions">
                 @for (tab of tabs(); track tab.kind; let i = $index) {
@@ -102,28 +130,27 @@ function listJoin(parts: string[]): string {
                     <div class="row-item">
                       <app-avatar [name]="item.name" size="2.25rem" />
                       <div class="row-body">
-                        <div class="row-title">
-                          <strong>{{ item.name }}</strong>
-                          <span class="what">{{ item.what }}</span>
-                          @if (item.tag) {
-                            <span class="badge" [class.badge-warning]="item.tone === 'warning'"
-                              [class.badge-critical]="item.tone === 'danger'">
-                              @if (item.tone) {
-                                <app-status-icon [variant]="item.tone" [size]="12" />
-                              }
-                              {{ item.tag }}
-                            </span>
-                          }
-                        </div>
-                        <span class="row-note">{{ item.note }}</span>
+                        <p class="small">
+                          <a class="name" [routerLink]="item.link">{{ item.name }}</a>
+                          <span class="what muted">{{ item.what }}</span>
+                        </p>
+                        <p class="small muted">{{ item.note }}</p>
                       </div>
+                      @if (item.tag) {
+                        <span class="badge" [class.badge-warning]="item.tone === 'warning'"
+                          [class.badge-critical]="item.tone === 'danger'">
+                          @if (item.tone) {
+                            <app-status-icon [variant]="item.tone" [size]="12" />
+                          }
+                          {{ item.tag }}
+                        </span>
+                      }
                       <div class="row-actions">
-                        <a class="btn btn-sm btn-ghost" [routerLink]="item.link">{{ item.secondary }}</a>
                         @if (item.request) {
                           <button class="btn btn-sm" type="button" [disabled]="busy()"
-                            (click)="approve(item)">Approve</button>
+                            (click)="approve(item)">Approve<span class="visually-hidden">: {{ item.name }}, {{ item.what }}</span></button>
                         } @else {
-                          <a class="btn btn-sm" [routerLink]="item.link">{{ item.primary }}</a>
+                          <a class="btn btn-sm" [routerLink]="item.link">{{ item.primary }}<span class="visually-hidden">: {{ item.name }}, {{ item.what }}</span></a>
                         }
                       </div>
                     </div>
@@ -131,7 +158,7 @@ function listJoin(parts: string[]): string {
                 </div>
                 @if (hiddenCount()) {
                   <div class="rows-footer">
-                    <button class="link-btn" type="button" (click)="showAll.set(true)">
+                    <button class="btn btn-sm btn-ghost" type="button" (click)="showAll.set(true)">
                       Show {{ hiddenCount() }} more
                     </button>
                   </div>
@@ -141,6 +168,7 @@ function listJoin(parts: string[]): string {
               }
             </div>
           </section>
+          }
 
           <div class="rail">
             <section class="card" aria-labelledby="week-title">
@@ -176,11 +204,11 @@ function listJoin(parts: string[]): string {
               </div>
               <p class="headcount">
                 <strong>{{ data.employees.length }}</strong>
-                <span class="small muted">people · {{ availableCount() }} in today</span>
+                <span class="small muted">{{ data.employees.length === 1 ? 'person' : 'people' }}, {{ availableCount() }} in today</span>
               </p>
               <div class="bars">
                 @for (row of headcount(); track row.label) {
-                  <a class="b-label" routerLink="/employees" [queryParams]="{ position: row.label }">{{ row.label }}</a>
+                  <a class="b-label" routerLink="/employees" [queryParams]="{ position: row.position }">{{ row.label }}</a>
                   <span class="meter">
                     <span [class.is-highlight]="row.highlight" [style.width.%]="row.percent"></span>
                   </span>
@@ -217,8 +245,7 @@ function listJoin(parts: string[]): string {
     </div>
   `,
   styles: `
-    .intro { display: grid; gap: var(--acme-space-2); min-width: 0; }
-    .intro h1 { font-size: 2rem; }
+    .intro { display: grid; gap: var(--acme-space-1); min-width: 0; }
     .page-header p { margin-top: 0; }
 
     /* Main queue beside a rail: the rail drops below on narrow screens. */
@@ -230,34 +257,40 @@ function listJoin(parts: string[]): string {
     }
     .queue { flex: 999 1 560px; min-width: 0; }
     .rail {
-      flex: 1 1 360px;
+      flex: 1 1 340px;
       min-width: 0;
       display: grid;
       gap: var(--acme-space-6);
       align-content: start;
     }
 
-    .queue-head {
-      display: grid;
-      gap: var(--acme-space-4);
-    }
-    /* Flush left with the rows below it. */
-    .queue-head .card-header { margin: 0; padding: 0; }
-    .queue-head .tabs { border-bottom: 0; }
-    .rows .row-item:first-child { border-top-color: var(--acme-color-border); }
+    .queue-head { padding-top: var(--acme-space-5); }
+    .queue-head .card-header { margin: 0; padding: 0 var(--acme-space-5) var(--acme-space-2); }
+    .queue-head .tabs { padding: 0 var(--acme-space-5); }
 
-    .link-btn {
-      border: 0;
-      padding: 0;
-      background: none;
-      color: var(--acme-color-link);
-      font: inherit;
-      cursor: pointer;
+    /* Who and what, then the status, then the row's one action. They wrap
+       rather than squeeze, so the text keeps a readable width. */
+    .row-item { display: flex; flex-wrap: wrap; gap: var(--acme-space-3); }
+    .row-item:first-child { border-top: 0; }
+    .row-body { flex: 1 1 260px; gap: 2px; }
+    .row-actions { min-width: 92px; }
+    .name { color: var(--acme-color-text); font-weight: 600; text-decoration: none; }
+    .what { margin-inline-start: var(--acme-space-2); }
+    .name:hover { color: var(--acme-color-link); text-decoration: underline; }
+
+    /* The phone list runs edge to edge. */
+    .phone-queue { flex: 1 1 100%; min-width: 0; }
+    .phone-queue .acme-list { margin-inline: calc(-1 * var(--acme-gutter)); }
+    .phone-queue h2 {
+      margin: 0 calc(-1 * var(--acme-gutter));
+      padding: var(--acme-space-2) var(--acme-gutter);
+      border-bottom: 1px solid var(--acme-color-border);
+      font-size: var(--acme-text-md);
     }
-    .link-btn:hover { color: var(--acme-color-link-hover); text-decoration: underline; }
+    .phone-queue .btn { margin-top: var(--acme-space-4); }
 
     /* Mon-Fri strip: a name column plus one column per working day. */
-    .timeline.week { grid-template-columns: 128px repeat(5, minmax(0, 1fr)); column-gap: 4px; }
+    .timeline.week { grid-template-columns: 112px repeat(5, minmax(0, 1fr)); column-gap: 4px; }
     .legend { margin-top: var(--acme-space-4); }
 
     .headcount {
@@ -267,17 +300,17 @@ function listJoin(parts: string[]): string {
       margin-bottom: var(--acme-space-4);
     }
     .headcount strong {
-      font: 600 2.5rem / 1 var(--acme-font-sans);
+      font: 600 var(--acme-text-4xl) / 1 var(--acme-font-sans);
       letter-spacing: var(--acme-tracking-tight);
       font-variant-numeric: tabular-nums;
     }
 
     .bars {
       display: grid;
-      grid-template-columns: 88px minmax(0, 1fr) 24px;
-      gap: 10px var(--acme-space-3);
+      grid-template-columns: 88px minmax(0, 1fr) 20px;
+      gap: var(--acme-space-2) var(--acme-space-3);
       align-items: center;
-      font-size: 0.8125rem;
+      font-size: var(--acme-text-sm);
     }
     .b-label { color: var(--acme-color-text); text-decoration: none; }
     .b-label:hover { color: var(--acme-color-link); text-decoration: underline; }
@@ -291,7 +324,7 @@ function listJoin(parts: string[]): string {
       margin: 0;
       padding: 0;
       list-style: none;
-      font-size: 0.8125rem;
+      font-size: var(--acme-text-sm);
     }
     .pipeline li {
       display: flex;
@@ -309,7 +342,7 @@ function listJoin(parts: string[]): string {
       font-variant-numeric: tabular-nums;
     }
   `,
-  imports: [DatePipe, RouterLink, AvatarComponent, StatusIconComponent],
+  imports: [DatePipe, RouterLink, AlertComponent, AvatarComponent, IconComponent, StatusIconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class DashboardComponent {
@@ -335,6 +368,7 @@ export class DashboardComponent {
   busy = signal(false);
   kind = signal<QueueKind>('all');
   showAll = signal(false);
+  readonly compact = compactWindow();
   /** "Approved Harper Nguyen's vacation." after an approval from the queue. */
   approved = signal('');
   /** Why an approval was turned down by the API (over balance, for instance). */
@@ -378,6 +412,7 @@ export class DashboardComponent {
       return `${name} (${what.toLowerCase()}${until ? ` until ${until}` : ''})`;
     });
     return {
+      names: `${listJoin(away.map((e) => `${e.firstName} ${e.lastName}`))}.`,
       title: `${away.length} ${away.length === 1 ? 'person is' : 'people are'} out today`,
       body: `${listJoin(people)}.`,
     };
@@ -412,12 +447,20 @@ export class DashboardComponent {
     this.showAll() ? this.filteredQueue() : this.filteredQueue().slice(0, VISIBLE_QUEUE),
   );
 
+  /** Phones have no tabs: what can't wait comes first, and the rest on request. */
+  private readonly urgent = computed(() => this.queue().filter((item) => item.urgent));
+  phoneQueue = computed(() => {
+    if (this.showAll()) return this.queue();
+    return this.urgent().length ? this.urgent() : this.queue().slice(0, VISIBLE_QUEUE);
+  });
+  phoneTitle = computed(() => (this.urgent().length && !this.showAll() ? "Can't wait" : 'Needs your decision'));
+
   hiddenCount = computed(() => this.filteredQueue().length - this.visibleQueue().length);
 
   summary = computed(() => {
     const total = this.counts().all;
     if (!total) return 'Nothing needs your decision today.';
-    const urgent = this.queue().filter((item) => item.urgent).length;
+    const urgent = this.urgent().length;
     const things = `${total} ${total === 1 ? 'thing needs' : 'things need'} your decision.`;
     return urgent ? `${things} ${urgent} can't wait.` : things;
   });
@@ -431,7 +474,8 @@ export class DashboardComponent {
   headcount = computed(() => {
     const employees = this.employees();
     const counts = POSITIONS.map((position) => ({
-      label: position,
+      position,
+      label: position === 'QA' ? 'QA' : `${position}s`,
       value: employees.filter((e) => e.position === position).length,
     }));
     const max = Math.max(1, ...counts.map((c) => c.value));
@@ -459,13 +503,7 @@ export class DashboardComponent {
   /** Arrow keys, Home and End move between tabs, as the ACME Tabs do. */
   onTabKey(event: KeyboardEvent, index: number) {
     const tabs = this.tabs();
-    const last = tabs.length - 1;
-    const next =
-      event.key === 'ArrowRight' ? (index + 1) % tabs.length
-      : event.key === 'ArrowLeft' ? (index - 1 + tabs.length) % tabs.length
-      : event.key === 'Home' ? 0
-      : event.key === 'End' ? last
-      : null;
+    const next = tabKeyTarget(event.key, index, tabs.length);
     if (next === null) return;
     event.preventDefault();
     this.selectKind(tabs[next].kind);

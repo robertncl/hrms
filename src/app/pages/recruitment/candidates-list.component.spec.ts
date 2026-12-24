@@ -65,7 +65,7 @@ describe('CandidatesListComponent', () => {
 
   function columnTitles(): string[] {
     return fixture.debugElement
-      .queryAll(By.css('.board-col > header > span:first-child'))
+      .queryAll(By.css('.board-col > header > h2'))
       .map((el) => el.nativeElement.textContent.trim());
   }
 
@@ -91,15 +91,29 @@ describe('CandidatesListComponent', () => {
     expect(columns[3].nativeElement.textContent).toContain('Ada Byron');
   });
 
-  it('should leave rejected candidates off the board until asked for', () => {
+  it('should leave rejected candidates off the board, and show them in the list when asked for', () => {
     expect(cardNames()).not.toContain('Rejected Person');
+    expect(fixture.debugElement.query(By.css('[role="switch"]'))).toBeFalsy();
 
-    component.showRejected.set(true);
+    component.view.set('list');
     fixture.detectChanges();
+    const names = () => fixture.debugElement.queryAll(By.css('tbody tr')).map((row) => row.nativeElement.textContent).join();
+    expect(names()).not.toContain('Rejected Person');
 
-    // Rejected candidates have no pipeline stage, so no column claims them;
-    // the count in the toolbar is what surfaces them.
-    expect(component.rejectedCount()).toBe(1);
+    const toggle: HTMLInputElement = fixture.debugElement.query(By.css('[role="switch"]')).nativeElement;
+    expect(toggle.closest('label')!.textContent).toContain('Show 1 rejected');
+    toggle.click();
+    fixture.detectChanges();
+    expect(names()).toContain('Rejected Person');
+  });
+
+  it('should move between the views with the arrow keys', () => {
+    const tabs = fixture.debugElement.queryAll(By.css('[role="tab"]')).map((t) => t.nativeElement as HTMLButtonElement);
+    expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1]);
+    tabs[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true }));
+    fixture.detectChanges();
+    expect(component.view()).toBe('list');
+    expect(document.activeElement).toBe(tabs[1]);
   });
 
   it('should link each card to the candidate details page', () => {
@@ -107,15 +121,17 @@ describe('CandidatesListComponent', () => {
     expect(link.getAttribute('href')).toBe('/recruitment/candidates/1');
   });
 
-  it('should filter by role from the chips', () => {
-    component.roleFilter.set('Designer');
+  it('should filter by role from the picker', () => {
+    const select: HTMLSelectElement = fixture.debugElement.query(By.css('#candidate-role')).nativeElement;
+    select.value = 'Designer';
+    select.dispatchEvent(new Event('change'));
     fixture.detectChanges();
 
     expect(cardNames()).toEqual(['John Smith']);
   });
 
   it('should filter by the search term', () => {
-    const input: HTMLInputElement = fixture.debugElement.query(By.css('.search input')).nativeElement;
+    const input: HTMLInputElement = fixture.debugElement.query(By.css('#candidate-search')).nativeElement;
     input.value = 'ada';
     input.dispatchEvent(new Event('input'));
     fixture.detectChanges();
@@ -123,10 +139,10 @@ describe('CandidatesListComponent', () => {
     expect(cardNames()).toEqual(['Ada Byron']);
   });
 
-  it('should switch to a table when list view is chosen', () => {
+  it('should switch to a table when the List tab is chosen', () => {
     const toggle: HTMLButtonElement = fixture.debugElement
-      .queryAll(By.css('.page-actions button'))
-      .find((b) => b.nativeElement.textContent.includes('List view'))!.nativeElement;
+      .queryAll(By.css('[role="tab"]'))
+      .find((b) => b.nativeElement.textContent.includes('List'))!.nativeElement;
     toggle.click();
     fixture.detectChanges();
 

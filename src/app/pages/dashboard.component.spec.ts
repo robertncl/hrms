@@ -255,7 +255,7 @@ describe('DashboardComponent', () => {
   it('should show who is out next week, marking what is still pending', () => {
     const bars = fixture.nativeElement.querySelectorAll('.timeline.week .t-bar');
     expect(bars.length).toBe(1);
-    expect(bars[0].textContent).toContain('Pending');
+    expect(bars[0].textContent).toContain('Waiting');
     expect(bars[0].classList).toContain('is-pending');
   });
 
@@ -264,7 +264,7 @@ describe('DashboardComponent', () => {
       .map((l) => l.textContent!.trim());
     const values = Array.from(fixture.nativeElement.querySelectorAll('.bars .b-value') as NodeListOf<HTMLElement>)
       .map((v) => v.textContent!.trim());
-    expect(labels).toEqual(['Developer', 'Designer', 'QA', 'Manager']);
+    expect(labels).toEqual(['Developers', 'Designers', 'QA', 'Managers']);
     expect(values).toEqual(['2', '0', '1', '0']);
 
     // Blue marks exactly one takeaway: the biggest group.
@@ -281,7 +281,7 @@ describe('DashboardComponent', () => {
   it('should approve a pending request and reload the figures', () => {
     mockTimeOffRequestService.getRequests.calls.reset();
     const approve = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
-      .find((b) => b.textContent!.trim() === 'Approve')!;
+      .find((b) => b.textContent!.startsWith('Approve'))!;
     approve.click();
 
     expect(mockTimeOffRequestService.approveRequest).toHaveBeenCalledWith(1);
@@ -355,7 +355,7 @@ describe('DashboardComponent', () => {
       status: 422, error: { message: 'This needs 2 days of vacation in 2026, and only 1 of 25 are left.' },
     })));
     const approve = Array.from(fixture.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>)
-      .find((b) => b.textContent!.trim() === 'Approve')!;
+      .find((b) => b.textContent!.startsWith('Approve'))!;
     approve.click();
     fixture.detectChanges();
 
@@ -383,7 +383,7 @@ describe('DashboardComponent', () => {
       const row = Array.from(fixture.nativeElement.querySelectorAll('.row-item') as NodeListOf<HTMLElement>)
         .find((r) => r.textContent!.includes('Market adjustment'))!;
       expect(row.textContent).toContain('First3 Last3');
-      expect(row.textContent).toContain('£50,000 → £53,000 (+6.0%), proposed by Olivia Bennett.');
+      expect(row.textContent).toContain('£50,000 to £53,000 (+6.0%), proposed by Olivia Bennett.');
       expect(row.querySelector('a[href="/compensation/3"]')).not.toBeNull();
     });
 
@@ -422,7 +422,7 @@ describe('DashboardComponent', () => {
       render('Employee', 1);
       expect(tabLabels()).toContain('Reviews 1');
       const [row] = reviewRows();
-      expect(row).toContain('Year-end · your self review');
+      expect(row).toContain('Year-end, your self review');
       expect(row).toContain('Due in 2 days');
     });
 
@@ -458,13 +458,13 @@ describe('DashboardComponent', () => {
     it("should list a person's own tasks due this week", () => {
       render('Employee', 2);
       expect(tabLabels()).toContain('Tasks 1');
-      expect(taskRows()[0]).toContain('Your onboarding · 1 task for you');
+      expect(taskRows()[0]).toContain('Your onboarding, 1 task for you');
       expect(taskRows()[0]).toContain('Due this week');
     });
 
     it("should list HR's late tasks for whoever runs journeys", () => {
       render('Recruiter');
-      expect(taskRows()[0]).toContain('Onboarding · 1 task for you');
+      expect(taskRows()[0]).toContain('Onboarding, 1 task for you');
       expect(taskRows()[0]).toContain('1 overdue');
     });
 
@@ -493,8 +493,9 @@ describe('DashboardComponent', () => {
       render('Employee', 1);
       expect(docRows().length).toBe(2);
       // Lapsing soon is urgent, so it comes first.
-      expect(docRows()[0]).toContain('Identity · Passport Expires in 5 days');
-      expect(docRows()[1]).toContain('Policy to acknowledge · Code of conduct');
+      expect(docRows()[0]).toContain('Identity: Passport');
+      expect(docRows()[0]).toContain('Expires in 5 days');
+      expect(docRows()[1]).toContain('Policy to acknowledge: Code of conduct');
     });
 
     it('should not ask again once acknowledged, and leave others\' documents to HR', () => {
@@ -514,12 +515,12 @@ describe('DashboardComponent', () => {
       surveys = [survey(1, { title: 'Q4 pulse' }), survey(2, { responded: true }), survey(3, { status: 'Closed' })];
     });
     const surveyRows = () => Array.from(fixture.nativeElement.querySelectorAll('.row-item') as NodeListOf<HTMLElement>)
-      .map((r) => r.textContent!.replace(/\s+/g, ' ').trim()).filter((t) => t.includes('Survey ·'));
+      .map((r) => r.textContent!.replace(/\s+/g, ' ').trim()).filter((t) => t.includes('Survey:'));
 
     it('should ask people to answer open surveys they have not answered', () => {
       render('Employee', 1);
       expect(surveyRows().length).toBe(1);
-      expect(surveyRows()[0]).toContain('Survey · Q4 pulse');
+      expect(surveyRows()[0]).toContain('Survey: Q4 pulse');
       expect(surveyRows()[0]).toContain('Closes in 2 days');
     });
 
@@ -531,12 +532,12 @@ describe('DashboardComponent', () => {
 
   describe('benefits', () => {
     const benefitRows = () => Array.from(fixture.nativeElement.querySelectorAll('.row-item') as NodeListOf<HTMLElement>)
-      .map((r) => r.textContent!.replace(/\s+/g, ' ').trim()).filter((t) => t.includes('Benefits ·'));
+      .map((r) => r.textContent!.replace(/\s+/g, ' ').trim()).filter((t) => t.includes('Benefits:'));
 
     it('should remind people during an open window until they have made a choice in it', () => {
       benefitWindows = [{ id: 2, name: '2027 open enrollment', opensAt: daysFromToday(-3), closesAt: daysFromToday(2), effectiveFrom: daysFromToday(20) }];
       render('Employee', 1);
-      expect(benefitRows()[0]).toContain('Benefits · 2027 open enrollment');
+      expect(benefitRows()[0]).toContain('Benefits: 2027 open enrollment');
       expect(benefitRows()[0]).toContain('Closes in 2 days');
 
       benefitElections = [{ id: 1, employeeId: 1, category: 'Dental', effectiveFrom: daysFromToday(20), submittedAt: daysFromToday(0), reason: '2027 open enrollment' }];
@@ -547,7 +548,7 @@ describe('DashboardComponent', () => {
     it('should ask a new joiner with nothing chosen to choose in their first month', () => {
       employees[0] = { ...employees[0], startDate: daysFromToday(-10) };
       render('Employee', 1);
-      expect(benefitRows()[0]).toContain('Benefits · choose yours');
+      expect(benefitRows()[0]).toContain('Benefits: choose yours');
       expect(benefitRows()[0]).toContain('20 days left');
       employees[0] = { ...employees[0], startDate: undefined };
     });

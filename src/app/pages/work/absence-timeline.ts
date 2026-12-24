@@ -1,6 +1,6 @@
 import { Employee } from 'src/app/infrastructure/types/employee';
 import { TimeOffRequest } from 'src/app/infrastructure/types/time-off-request.type';
-import { DAY_MS, midnight, parseDay, toIso } from 'src/app/shared/functions/absence';
+import { DAY_MS, absenceType, midnight, parseDay, toIso } from 'src/app/shared/functions/absence';
 
 /** The timeline covers six weeks from the Monday of the current week. */
 export const TIMELINE_WEEKS = 6;
@@ -36,8 +36,7 @@ export function timelineWeeks(today = new Date()): TimelineWeek[] {
   const start = weekStart(today);
   return Array.from({ length: TIMELINE_WEEKS }, (_, i) => ({
     label: addDays(start, i * 7)
-      .toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
-      .toUpperCase(),
+      .toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
     // Column 1 holds the name, so week 0 starts at column 2.
     column: `${i * 7 + 2} / span 7`,
   }));
@@ -83,10 +82,10 @@ export function timelineBars(
       const pending = request.status === 'Pending';
 
       const label = pending
-        ? 'Pending'
+        ? 'Waiting'
         : continues
-          ? `${request.type} · until ${new Date(`${request.endDate}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`
-          : request.type;
+          ? `${absenceType(request.type)} until ${new Date(`${request.endDate}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`
+          : absenceType(request.type);
 
       return {
         id: request.id,

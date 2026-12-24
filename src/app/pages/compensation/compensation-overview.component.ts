@@ -11,7 +11,6 @@ import { PermissionsService } from 'src/app/services/permissions.service';
 import { AccessScope } from 'src/app/services/access-scope.service';
 import { AvatarComponent } from 'src/app/shared/components/avatar.component';
 import { BandMeterComponent } from 'src/app/shared/components/band-meter.component';
-import { PeopleSectionsComponent } from 'src/app/shared/components/people-sections.component';
 import { enableLightDismissFallback } from 'src/app/shared/functions/light-dismiss';
 import { toIsoDate } from 'src/app/shared/functions/dates';
 import { inScope } from 'src/app/shared/functions/org';
@@ -32,7 +31,6 @@ const LEVELS = ['Junior', 'Middle', 'Senior', 'Lead'] as const;
   selector: 'app-compensation-overview',
   template: `
     <div class="page">
-      <app-people-sections />
       <div class="page-header">
         <div>
           <h1>Compensation</h1>
@@ -379,7 +377,7 @@ const LEVELS = ['Junior', 'Middle', 'Senior', 'Lead'] as const;
       .proposal .row-actions { grid-column: 2; }
     }
   `,
-  imports: [RouterLink, AvatarComponent, BandMeterComponent, PeopleSectionsComponent],
+  imports: [RouterLink, AvatarComponent, BandMeterComponent],
 })
 export class CompensationOverviewComponent {
   /** `?tab=bands` or `?tab=equity` from the route. */

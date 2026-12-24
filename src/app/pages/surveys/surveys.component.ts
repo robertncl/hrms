@@ -5,7 +5,6 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Survey } from 'src/app/infrastructure/types/survey';
 import { SurveyService } from 'src/app/services/survey.service';
 import { PermissionsService } from 'src/app/services/permissions.service';
-import { PeopleSectionsComponent } from 'src/app/shared/components/people-sections.component';
 import { ProgressMeterComponent } from 'src/app/shared/components/progress-meter.component';
 import { toIsoDate } from 'src/app/shared/functions/dates';
 import { offsetDate } from 'src/app/shared/functions/journeys';
@@ -15,7 +14,6 @@ import { PULSE_TEMPLATE } from 'src/app/shared/functions/surveys';
   selector: 'app-surveys',
   template: `
     <div class="page">
-      <app-people-sections />
       <div class="page-header">
         <div>
           <h1>Surveys</h1>
@@ -84,7 +82,7 @@ import { PULSE_TEMPLATE } from 'src/app/shared/functions/surveys';
     .what a:hover { color: var(--acme-color-link); text-decoration: underline; }
     .rate { display: grid; gap: 2px; flex: 0 1 14rem; }
   `,
-  imports: [RouterLink, PeopleSectionsComponent, ProgressMeterComponent],
+  imports: [RouterLink, ProgressMeterComponent],
 })
 export class SurveysComponent {
   private readonly surveys = inject(SurveyService);

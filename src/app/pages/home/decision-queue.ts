@@ -72,7 +72,6 @@ export type QueueItem = {
   /** Urgent items float to the top and are counted in the page summary. */
   urgent: boolean;
   primary: string;
-  secondary: string;
   link: (string | number)[];
   /** Set when the item can be approved straight from the queue. */
   request?: TimeOffRequest;
@@ -113,13 +112,12 @@ function timeOffItems(
         id: `timeoff-${request.id}`,
         kind: 'timeoff' as const,
         name: names.get(request.employeeId) ?? `Employee #${request.employeeId}`,
-        what: `${absenceType(request.type)} · ${formatRange(request.startDate, request.endDate)}`,
-        note: `${days} ${days === 1 ? 'day' : 'days'} · ${clashText}${comment ? ` “${comment}”` : ''}`,
+        what: `${absenceType(request.type)}, ${formatRange(request.startDate, request.endDate)}`,
+        note: `${days} ${days === 1 ? 'day' : 'days'}. ${clashText}${comment ? ` “${comment}”` : ''}`,
         tag,
         tone: tag ? ('warning' as const) : undefined,
         urgent: imminent,
         primary: 'Approve',
-        secondary: 'Open',
         link: ['/work/time-off'],
         request,
       };
@@ -154,7 +152,6 @@ function hiringItems(candidates: Candidate[], employees: Employee[], today: Date
         tone: overdue ? ('danger' as const) : undefined,
         urgent: overdue,
         primary: 'Review',
-        secondary: 'Open',
         link: ['/recruitment/candidates', candidate.id],
       });
       continue;
@@ -167,10 +164,9 @@ function hiringItems(candidates: Candidate[], employees: Employee[], today: Date
         kind: 'hiring',
         name,
         what: 'Offer ready',
-        note: `${candidate.level} ${String(candidate.position).toLowerCase()}${rating ? ` · rated ${rating} of 5` : ''}.`,
+        note: `${candidate.level} ${String(candidate.position).toLowerCase()}${rating ? `, rated ${rating} of 5` : ''}.`,
         urgent: false,
         primary: 'Send offer',
-        secondary: 'Review',
         link: ['/recruitment/candidates', candidate.id],
       });
     }
@@ -202,7 +198,6 @@ function trainingItems(
       tone: 'danger' as const,
       urgent: true,
       primary: 'Open',
-      secondary: 'View course',
       link: ['/learning/courses', enrollment.courseId],
     }));
 }
@@ -220,20 +215,19 @@ function payItems(changes: SalaryChange[], employees: Employee[], today: Date): 
       const soon = startsIn <= 7;
       const to = formatMoney(change.baseSalary, change.currency);
       const move = before
-        ? `${formatMoney(before.baseSalary, before.currency)} → ${to}` +
+        ? `${formatMoney(before.baseSalary, before.currency)} to ${to}` +
           (before.currency === change.currency ? ` (${formatChange(percentChange(before.baseSalary, change.baseSalary))})` : '')
         : to;
       return {
         id: `pay-${change.id}`,
         kind: 'pay' as const,
         name: names.get(change.employeeId) ?? `Employee #${change.employeeId}`,
-        what: `${change.reason} · from ${formatRange(change.effectiveDate, change.effectiveDate)}`,
+        what: `${change.reason} from ${formatRange(change.effectiveDate, change.effectiveDate)}`,
         note: `${move}${change.proposedBy ? `, proposed by ${change.proposedBy}` : ''}.`,
         tag: soon ? (startsIn <= 0 ? 'Overdue' : `Starts in ${startsIn} ${startsIn === 1 ? 'day' : 'days'}`) : undefined,
         tone: soon ? (startsIn <= 0 ? ('danger' as const) : ('warning' as const)) : undefined,
         urgent: soon,
         primary: 'Review',
-        secondary: 'Open',
         link: ['/compensation', change.employeeId],
       };
     });
@@ -265,30 +259,30 @@ function reviewItems(
         tag: days < 0 ? 'Overdue' : days === 0 ? 'Due today' : days <= 7 ? `Due in ${days} ${days === 1 ? 'day' : 'days'}` : undefined,
       };
     };
-    let item: Omit<QueueItem, 'id' | 'kind' | 'name' | 'link' | 'secondary'> | null = null;
+    let item: Omit<QueueItem, 'id' | 'kind' | 'name' | 'link'> | null = null;
     if (own && review.stage === 'Self review') {
       const { days, tag } = due(cycle.selfReviewDue);
       item = {
-        what: `${cycle.name} · your self review`,
+        what: `${cycle.name}, your self review`,
         note: `Due ${formatRange(cycle.selfReviewDue, cycle.selfReviewDue)}. Your manager writes theirs once yours is in.`,
         tag, tone: tag ? (days < 0 ? 'danger' : 'warning') : undefined, urgent: days <= 3, primary: 'Write',
       };
     } else if (own && review.stage === 'Shared') {
       item = {
-        what: `${cycle.name} · shared with you`,
+        what: `${cycle.name}, shared with you`,
         note: `${review.manager?.author ?? 'Your manager'} has shared your review. Read it and acknowledge it.`,
         urgent: false, primary: 'Read',
       };
     } else if (!own && viewer.canReview && review.stage === 'Manager review' && inScope(scope, review.employeeId)) {
       const { days, tag } = due(cycle.managerReviewDue);
       item = {
-        what: `${cycle.name} · review to write`,
+        what: `${cycle.name}, review to write`,
         note: `${name.split(' ')[0]} has submitted a self review. Yours is due ${formatRange(cycle.managerReviewDue, cycle.managerReviewDue)}.`,
         tag, tone: tag ? (days < 0 ? 'danger' : 'warning') : undefined, urgent: days <= 3, primary: 'Write',
       };
     }
     if (item) {
-      items.push({ ...item, id: `review-${review.id}`, kind: 'reviews', name, secondary: 'Open', link: ['/performance/reviews', review.id] });
+      items.push({ ...item, id: `review-${review.id}`, kind: 'reviews', name, link: ['/performance/reviews', review.id] });
     }
   }
   return items;
@@ -318,13 +312,12 @@ function taskItems({ journeys, tasks }: QueueJourneys, employees: Employee[], vi
       id: `journey-${journey.id}`,
       kind: 'tasks',
       name,
-      what: `${own ? 'Your ' + journey.kind.toLowerCase() : journey.kind} · ${mine.length} ${mine.length === 1 ? 'task' : 'tasks'} for you`,
+      what: `${own ? 'Your ' + journey.kind.toLowerCase() : journey.kind}, ${mine.length} ${mine.length === 1 ? 'task' : 'tasks'} for you`,
       note: `${mine.slice(0, 2).map((t) => t.title).join('; ')}${mine.length > 2 ? '…' : ''}. First due ${formatRange(mine[0].dueDate, mine[0].dueDate)}.`,
       tag: late ? `${late} overdue` : 'Due this week',
       tone: late ? 'danger' : 'warning',
       urgent: late > 0,
       primary: 'Tick off',
-      secondary: 'Open',
       link: ['/journeys', journey.id],
     });
   }
@@ -344,8 +337,8 @@ function documentItems(documents: DocumentRecord[], employees: Employee[], viewe
     const companyWide = doc.employeeId === undefined || doc.employeeId === null;
     if (companyWide && doc.requiresAcknowledgement && viewer.employeeId !== undefined && !hasAcknowledged(doc, viewer.employeeId)) {
       items.push({
-        id: `document-${doc.id}`, kind: 'tasks', name: 'ACME', what: `Policy to acknowledge · ${doc.title}`,
-        note: `Read “${doc.title}”, then acknowledge it.`, urgent: false, primary: 'Read', secondary: 'Open', link: ['/documents'],
+        id: `document-${doc.id}`, kind: 'tasks', name: 'ACME', what: `Policy to acknowledge: ${doc.title}`,
+        note: `Read “${doc.title}”, then acknowledge it.`, urgent: false, primary: 'Read', link: ['/documents'],
       });
       continue;
     }
@@ -355,10 +348,10 @@ function documentItems(documents: DocumentRecord[], employees: Employee[], viewe
       const own = doc.employeeId === viewer.employeeId;
       items.push({
         id: `document-${doc.id}`, kind: 'tasks', name: names.get(doc.employeeId!) ?? `Employee #${doc.employeeId}`,
-        what: `${doc.category} · ${doc.title}`,
+        what: `${doc.category}: ${doc.title}`,
         note: `${days < 0 ? 'Expired' : 'Expires'} ${formatRange(doc.expiresAt!, doc.expiresAt!)}. ${own ? 'Upload the new one when you have it.' : 'Ask for a new copy.'}`,
         tag: days < 0 ? 'Expired' : `Expires in ${days} ${days === 1 ? 'day' : 'days'}`,
-        tone: days < 0 ? 'danger' : 'warning', urgent: days < 7, primary: 'Open', secondary: 'Documents',
+        tone: days < 0 ? 'danger' : 'warning', urgent: days < 7, primary: 'Open',
         link: ['/documents'],
       });
     }
@@ -381,10 +374,10 @@ function benefitItems({ windows, elections }: QueueBenefits, employees: Employee
     if (own.some((e) => e.reason === window.name)) return [];
     const days = Math.round((parseDay(window.closesAt) - todayMs) / DAY_MS);
     return [{
-      id: `benefits-${window.id}`, kind: 'tasks', name: 'ACME', what: `Benefits · ${window.name}`,
+      id: `benefits-${window.id}`, kind: 'tasks', name: 'ACME', what: `Benefits: ${window.name}`,
       note: `Review your benefits for ${formatRange(window.effectiveFrom, window.effectiveFrom)} on. Closes ${formatRange(window.closesAt, window.closesAt)}; if you do nothing, your current choices carry on.`,
       ...(days <= 3 ? { tag: days <= 0 ? 'Closes today' : `Closes in ${days} ${days === 1 ? 'day' : 'days'}`, tone: 'warning' as const } : {}),
-      urgent: false, primary: 'Review', secondary: 'Open', link: ['/benefits'],
+      urgent: false, primary: 'Review', link: ['/benefits'],
     }];
   }
   const me = employees.find((e) => e.id === viewer.employeeId);
@@ -393,10 +386,10 @@ function benefitItems({ windows, elections }: QueueBenefits, employees: Employee
   if (todayMs < parseDay(me.startDate) || todayMs > until) return [];
   const left = Math.round((until - todayMs) / DAY_MS);
   return [{
-    id: 'benefits-joiner', kind: 'tasks', name: 'ACME', what: 'Benefits · choose yours',
+    id: 'benefits-joiner', kind: 'tasks', name: 'ACME', what: 'Benefits: choose yours',
     note: `New joiners choose their benefits in their first ${JOINER_DAYS} days. ${left} ${left === 1 ? 'day' : 'days'} left.`,
     tag: `${left} ${left === 1 ? 'day' : 'days'} left`, tone: left <= 7 ? 'warning' : undefined, urgent: left <= 7,
-    primary: 'Choose', secondary: 'Open', link: ['/benefits'],
+    primary: 'Choose', link: ['/benefits'],
   }];
 }
 
@@ -409,10 +402,10 @@ function surveyItems(surveys: Survey[], viewer: QueueViewer, today: Date): Queue
     .map((survey) => {
       const days = Math.round((parseDay(survey.closesAt) - todayMs) / DAY_MS);
       return {
-        id: `survey-${survey.id}`, kind: 'tasks' as const, name: 'ACME', what: `Survey · ${survey.title}`,
+        id: `survey-${survey.id}`, kind: 'tasks' as const, name: 'ACME', what: `Survey: ${survey.title}`,
         note: `${survey.questions.length} questions, anonymous. Closes ${formatRange(survey.closesAt, survey.closesAt)}.`,
         ...(days <= 3 ? { tag: days <= 0 ? 'Closes today' : `Closes in ${days} ${days === 1 ? 'day' : 'days'}`, tone: 'warning' as const } : {}),
-        urgent: false, primary: 'Answer', secondary: 'Open', link: ['/surveys', survey.id],
+        urgent: false, primary: 'Answer', link: ['/surveys', survey.id],
       };
     });
 }

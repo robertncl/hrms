@@ -10,7 +10,6 @@ import { PermissionsService } from 'src/app/services/permissions.service';
 import { AccessScope } from 'src/app/services/access-scope.service';
 import { AvatarComponent } from 'src/app/shared/components/avatar.component';
 import { BarListComponent } from 'src/app/shared/components/bar-list.component';
-import { PeopleSectionsComponent } from 'src/app/shared/components/people-sections.component';
 import { enableLightDismissFallback } from 'src/app/shared/functions/light-dismiss';
 import { addMonths, toIsoDate } from 'src/app/shared/functions/dates';
 import { inScope } from 'src/app/shared/functions/org';
@@ -21,7 +20,6 @@ import { GoalListComponent } from './goal-list.component';
   selector: 'app-performance-overview',
   template: `
     <div class="page">
-      <app-people-sections />
       <div class="page-header">
         <div>
           <h1>Performance</h1>
@@ -205,7 +203,7 @@ import { GoalListComponent } from './goal-list.component';
       .card-header { flex-wrap: wrap; }
     }
   `,
-  imports: [RouterLink, AvatarComponent, BarListComponent, PeopleSectionsComponent, GoalListComponent],
+  imports: [RouterLink, AvatarComponent, BarListComponent, GoalListComponent],
 })
 export class PerformanceOverviewComponent {
   private readonly performance = inject(PerformanceService);

@@ -79,7 +79,7 @@ export function nextWeekBars(
       return {
         id: request.id,
         name: names.get(request.employeeId) ?? `Employee #${request.employeeId}`,
-        label: pending ? 'Pending' : absenceType(request.type),
+        label: pending ? 'Waiting' : absenceType(request.type),
         column: `${startDay + 2} / ${endDay + 3}`,
         pending,
       };
