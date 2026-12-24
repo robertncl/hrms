@@ -116,8 +116,8 @@ export class EditEmployeeComponent implements OnInit {
       next: () => this.router.navigate(['/employees/details', this.employee.id]),
       error: (error: HttpErrorResponse) => {
         this.saving.set(false);
-        // A refusal (403) says why; anything else is worth a retry.
-        this.error.set(error.status === 403 && error.error?.message
+        // A refusal (403, or 422 for a value that won't do) says why; anything else is worth a retry.
+        this.error.set((error.status === 403 || error.status === 422) && error.error?.message
           ? error.error.message
           : "Those changes didn't save. Try again.");
       },

@@ -12,6 +12,7 @@ import { CONFIDENTIAL_EMPLOYEE_FIELDS, Employee, PRIVATE_EMPLOYEE_FIELDS } from 
 import { Enrollment } from '../infrastructure/types/course';
 import { Permissions } from '../infrastructure/types/permissions';
 import { TIME_OFF_STATUSES, TIME_OFF_TYPES, TimeOffRequest } from '../infrastructure/types/time-off-request.type';
+import { EMPLOYEE_FIELDS, employeeProblem } from '../shared/functions/employees';
 import { inScope, reportingLine, scopeOf } from '../shared/functions/org';
 import { dateRangeProblem, leaveBalances, leaveProblem, workingDays } from '../shared/functions/leave';
 import { PAY_CHANGE_STATUSES, PAY_CURRENCIES, PayBand, SalaryChange } from '../infrastructure/types/compensation';
@@ -61,7 +62,7 @@ const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
 const EMAIL_PATTERN = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
 
-type Collection = Exclude<keyof DemoDatabase, 'users' | 'audit-log' | 'survey-responses'>;
+type Collection = Exclude<keyof DemoDatabase, 'users' | 'audit-log' | 'survey-responses' | 'last-ids'>;
 type Row = { id: number } & Record<string, unknown>;
 type Result = { status: number; body: unknown };
 
@@ -825,13 +826,16 @@ export class DemoBackend {
                         ...(collection === 'documents' ? this.documentStamp(account, body) : {}),
                         ...(collection === 'surveys' ? { status: 'Draft', createdBy: account.name, respondents: [], openedAt: undefined, closedAt: undefined } : {}),
                         ...(collection === 'special-enrollments' ? { grantedBy: account.name, grantedAt: daysFromToday(0) } : {}),
-                        id: nextId(rows),
+                        // Never an id somebody else had: accounts, the audit log and
+                        // reporting lines would take the newcomer for them.
+                        id: Math.max(nextId(rows), (this.db['last-ids']?.[collection] ?? 0) + 1),
                     } as Row;
                     for (const key of Object.keys(created)) {
                         if (created[key] === undefined) delete created[key];
                     }
                     if (collection === 'goals') Object.assign(created, settleGoal(created as unknown as { progress: number; status: 'Done' }));
-                    const rejection = this.validateCreate(collection, body) ?? this.validatePay(collection, created)
+                    const rejection = this.validateCreate(collection, body) ?? this.validateEmployee(collection, created)
+                        ?? this.validatePay(collection, created)
                         ?? this.validatePerformance(collection, created) ?? this.validateJourney(collection, created)
                         ?? this.validateDocument(collection, created)
                         ?? this.validateSurvey(created)
@@ -901,6 +905,7 @@ export class DemoBackend {
                     && [...LEAVE_COST_FIELDS, 'status' as const].some(field => next[field] !== before[field]);
                 const refused = (reshaped ? this.timeOffShapeRefusal(next) : null)
                     ?? (checkBalance ? this.leaveRefusal(next as unknown as TimeOffRequest, true) : null)
+                    ?? this.validateEmployee(collection, next, before)
                     ?? this.validatePay(collection, next, before)
                     ?? this.validatePerformance(collection, next, before)
                     ?? this.validateJourney(collection, next, before)
@@ -915,8 +920,10 @@ export class DemoBackend {
                 if (collection === 'surveys' && rows[index]['status'] !== 'Draft') {
                     return fail(409, 'A survey people have seen is kept. Close it instead.');
                 }
-                rows.splice(index, 1);
+                this.db['last-ids'] = { ...this.db['last-ids'], [collection]: Math.max(this.db['last-ids']?.[collection] ?? 0, id!) };
+                const [removed] = rows.splice(index, 1);
                 if (collection === 'employees') {
+                    this.handUpReports(removed as unknown as Employee, account);
                     this.removeEmployeeReferences(id!);
                 }
                 if (collection === 'courses') {
@@ -1341,6 +1348,23 @@ export class DemoBackend {
         }
     }
 
+    private validateEmployee(collection: Collection, row: Row, before?: Row): Result | null {
+        if (collection !== 'employees') return null;
+        const problem = employeeProblem(row, this.db.employees, before);
+        return problem ? fail(422, problem) : null;
+    }
+
+    /** When a manager leaves, their reports go to whoever they reported to, and the log says so. */
+    private handUpReports(leaver: Employee, account: DemoAccount) {
+        const above = this.db.employees.some(e => e.id === leaver.managerId) ? leaver.managerId : null;
+        for (const report of this.db.employees.filter(e => e.managerId === leaver.id)) {
+            const before = { ...report } as unknown as Row;
+            report.managerId = above;
+            const entry = describeChange('employees', 'PATCH', before, report as unknown as Row, this.db.employees);
+            if (entry) this.audit(account, entry);
+        }
+    }
+
     private validateCreate(collection: Collection, body: Record<string, unknown>): Result | null {
         if (collection === 'enrollments') {
             if (!this.db.courses.some(c => c.id === body['courseId'])) {
@@ -1359,6 +1383,11 @@ export class DemoBackend {
     /** Keeps stored rows consistent: enrollment progress stays in range and completion is dated. */
     private normalize(collection: Collection, row: Row): Row {
         if (collection !== 'enrollments') {
+            if (collection === 'employees') {
+                for (const key of Object.keys(row)) {
+                    if (!EMPLOYEE_FIELDS.includes(key as keyof Employee)) delete row[key];
+                }
+            }
             return row;
         }
         const enrollment = row as unknown as StoredEnrollment & Row;

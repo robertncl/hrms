@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { Component, inject, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ReactiveFormsModule } from '@angular/forms';
@@ -102,9 +103,11 @@ export class CreateEmployeeComponent {
     ) as NewEmployee;
     this.employeeService.createEmployee(value).subscribe({
       next: (employee) => this.router.navigate(['/employees/details', employee.id]),
-      error: () => {
+      error: (error: HttpErrorResponse) => {
         this.saving.set(false);
-        this.error.set("That didn't save. Check the details and try again.");
+        this.error.set((error.status === 403 || error.status === 422) && error.error?.message
+          ? error.error.message
+          : "That didn't save. Check the details and try again.");
       },
     });
   }
