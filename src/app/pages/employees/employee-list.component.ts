@@ -57,7 +57,7 @@ const PAGE_SIZE = 12;
         }
       </div>
 
-      <div class="toolbar" role="search">
+      <div class="toolbar" role="search" aria-label="Filter people">
         <div class="search">
           <app-icon name="search" [size]="16" />
           <label class="visually-hidden" for="employee-search">Search people by name, email, job title or department</label>
@@ -175,7 +175,7 @@ const PAGE_SIZE = 12;
     .filters { display: grid; gap: var(--acme-space-4); }
     .acme-switch { flex-direction: row-reverse; color: var(--acme-color-text-muted); }
 
-    @media (max-width: 640px) {
+    @media (max-width: 860px) {
       .projects { max-width: none; white-space: normal; }
     }
   `,

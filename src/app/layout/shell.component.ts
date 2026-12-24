@@ -49,7 +49,7 @@ const NAV_ITEMS: NavItem[] = [
   template: `
     <a class="skip-link" href="#main">Skip to content</a>
     <header class="acme-topbar topbar">
-      <a routerLink="/dashboard" class="brand" aria-label="ACME People home"><app-wordmark /></a>
+      <a routerLink="/dashboard" class="brand"><app-wordmark /><span class="visually-hidden"> People home</span></a>
 
       <nav class="acme-topbar__nav" aria-label="Main">
         @for (item of navItems(); track item.link) {
@@ -64,7 +64,7 @@ const NAV_ITEMS: NavItem[] = [
       </nav>
 
       <div class="acme-topbar__actions">
-        <form class="search top-search" role="search" (submit)="runSearch($event)">
+        <form class="search top-search" role="search" aria-label="Find a person" (submit)="runSearch($event)">
           <app-icon name="search" [size]="15" />
           <label class="visually-hidden" for="global-search">Find a person</label>
           <input id="global-search" #searchInput name="q" type="search" placeholder="Find a person"

@@ -179,7 +179,7 @@ const KIND_LABELS: Record<QuestionKind, string> = { scale: 'Agree 1–5', enps: 
 
               @if (results.byDepartment.length) {
                 <h3>By department</h3>
-                <div class="table-wrap scroll">
+                <div class="table-wrap scroll" role="region" aria-label="Results by department" tabindex="0">
                   <table class="data-table">
                     <thead><tr><th scope="col">Department</th><th scope="col" class="num">Answers</th><th scope="col" class="num">Agreeing</th><th scope="col" class="num">eNPS</th></tr></thead>
                     <tbody>

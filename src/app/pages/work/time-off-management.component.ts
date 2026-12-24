@@ -6,6 +6,7 @@ import {
   inject,
   signal,
   viewChild,
+  viewChildren,
 } from '@angular/core';
 import { rxResource, toSignal } from '@angular/core/rxjs-interop';
 import {
@@ -21,6 +22,7 @@ import { TimeOffRequest } from 'src/app/infrastructure/types/time-off-request.ty
 import { EmployeeService } from 'src/app/services/employee.service';
 import { PermissionsService } from 'src/app/services/permissions.service';
 import { AccessScope } from 'src/app/services/access-scope.service';
+import { tabKeyTarget } from 'src/app/shared/functions/tab-keys';
 import { LeaveBalanceService } from 'src/app/services/leave-balance.service';
 import { LeaveBalance, leaveBalances, leaveProblem, workingDays } from 'src/app/shared/functions/leave';
 import { inScope } from 'src/app/shared/functions/org';
@@ -106,7 +108,7 @@ function endAfterStart(group: AbstractControl): ValidationErrors | null {
             @for (bar of bars(); track bar.id) {
               <span class="t-name">{{ bar.name }}</span>
               <span class="t-bar" [class.is-pending]="bar.pending"
-                [style.grid-column]="bar.column">{{ bar.label }}</span>
+                [style.grid-column]="bar.column" [title]="bar.label">{{ bar.label }}</span>
             }
             <span class="t-today" aria-hidden="true"></span>
           </div>
@@ -117,11 +119,15 @@ function endAfterStart(group: AbstractControl): ValidationErrors | null {
 
       <section class="card flush" aria-labelledby="queue-title">
         <h2 id="queue-title" class="visually-hidden">{{ canApprove() ? 'Time off requests' : 'Your requests' }}</h2>
-        <div class="tabs">
-          @for (tab of tabs(); track tab.status) {
-            <button class="tab" type="button" [attr.aria-selected]="status() === tab.status"
-              (click)="status.set(tab.status)">{{ tab.label }} · {{ tab.count }}</button>
-          }
+        <div class="tabs-bar">
+          <div class="tabs" role="tablist" aria-label="Requests by status">
+            @for (tab of tabs(); track tab.status; let i = $index) {
+              <button #statusTab class="tab" type="button" role="tab" [id]="'requests-tab-' + tab.status"
+                aria-controls="requests-panel" [attr.aria-selected]="status() === tab.status"
+                [tabIndex]="status() === tab.status ? 0 : -1"
+                (click)="status.set(tab.status)" (keydown)="onTabKey($event, i)">{{ tab.label }} · {{ tab.count }}</button>
+            }
+          </div>
           @if (canApprove() && status() === 'Pending' && clearCount()) {
             <button class="btn btn-sm push" type="button" (click)="approveClear()">
               Approve {{ clearCount() }} with no clashes
@@ -129,6 +135,7 @@ function endAfterStart(group: AbstractControl): ValidationErrors | null {
           }
         </div>
 
+        <div id="requests-panel" role="tabpanel" [attr.aria-labelledby]="'requests-tab-' + status()">
         @if (visible().length) {
           <div class="rows">
             @for (row of visible(); track row.request.id) {
@@ -163,6 +170,7 @@ function endAfterStart(group: AbstractControl): ValidationErrors | null {
         } @else {
           <p class="empty-state">{{ emptyMessage() }}</p>
         }
+        </div>
       </section>
     </div>
 
@@ -239,6 +247,16 @@ function endAfterStart(group: AbstractControl): ValidationErrors | null {
     </dialog>
     `,
   styles: `
+    /* The status tabs, with the bulk action beside them rather than among them. */
+    .tabs-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--acme-space-2) var(--acme-space-4);
+      border-bottom: 1px solid var(--acme-color-border);
+    }
+    .tabs-bar .tabs { flex: 1 1 auto; min-width: 0; border-bottom: 0; }
+
     .balance-card h2 { margin-bottom: var(--acme-space-3); }
     .balance-strip {
       display: grid;
@@ -293,6 +311,8 @@ export class TimeOffManagementComponent {
   private readonly timeOffsService = inject(TimeOffManagementService);
   private readonly employeeService = inject(EmployeeService);
   private readonly newRequestDialog = viewChild.required<ElementRef<HTMLDialogElement>>('newRequestDialog');
+
+  private readonly statusTabs = viewChildren<ElementRef<HTMLButtonElement>>('statusTab');
 
   readonly requestTypes = REQUEST_TYPES;
   readonly weeks = timelineWeeks();
@@ -494,6 +514,15 @@ export class TimeOffManagementComponent {
       ...(comment.trim() ? { comment: comment.trim() } : {}),
     });
     this.newRequestDialog().nativeElement.close();
+  }
+
+  /** Arrow keys, Home and End move between the status tabs. */
+  onTabKey(event: KeyboardEvent, index: number) {
+    const next = tabKeyTarget(event.key, index, this.tabs().length);
+    if (next === null) return;
+    event.preventDefault();
+    this.status.set(this.tabs()[next].status);
+    this.statusTabs()[next]?.nativeElement.focus();
   }
 
   approve(request: TimeOffRequest) {

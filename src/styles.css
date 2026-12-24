@@ -842,6 +842,7 @@ table.data-table {
   font: 500 var(--acme-text-xs) / 22px var(--acme-font-sans);
   white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* A request still waiting: the warning set with a dashed edge, and the bar's
@@ -1139,21 +1140,9 @@ dialog > p { margin-bottom: var(--acme-space-4); font-size: var(--acme-text-sm);
   }
 }
 
-@media (max-width: 640px) {
-  .page { padding: var(--acme-space-6) var(--acme-space-4) var(--acme-space-10); }
-  .board { grid-template-columns: minmax(0, 1fr); }
-  .row-item {
-    grid-template-columns: 36px minmax(0, 1fr);
-    row-gap: var(--acme-space-2);
-    padding-inline: var(--acme-space-4);
-  }
-  .row-item > .row-actions { grid-column: 1 / -1; justify-content: flex-start; }
-  .rows-footer,
-  .table-footer { padding-inline: var(--acme-space-4); }
-  .data-table th,
-  .data-table td { padding-inline: var(--acme-space-4); }
-
-  /* Table rows become stacked cards. */
+/* Table rows become stacked cards as soon as the columns stop fitting: a
+   seven-column table needs far more than a tablet's width. */
+@media (max-width: 860px) {
   .data-table.stack thead {
     position: absolute;
     width: 1px;
@@ -1187,4 +1176,19 @@ dialog > p { margin-bottom: var(--acme-space-4); font-size: var(--acme-text-sm);
     padding-top: var(--acme-space-2);
   }
   .data-table.stack .person { margin-bottom: var(--acme-space-1); }
+}
+
+@media (max-width: 640px) {
+  .page { padding: var(--acme-space-6) var(--acme-space-4) var(--acme-space-10); }
+  .board { grid-template-columns: minmax(0, 1fr); }
+  .row-item {
+    grid-template-columns: 36px minmax(0, 1fr);
+    row-gap: var(--acme-space-2);
+    padding-inline: var(--acme-space-4);
+  }
+  .row-item > .row-actions { grid-column: 1 / -1; justify-content: flex-start; }
+  .rows-footer,
+  .table-footer { padding-inline: var(--acme-space-4); }
+  .data-table th,
+  .data-table td { padding-inline: var(--acme-space-4); }
 }

@@ -35,7 +35,7 @@ const TYPING_PAUSE_MS = 250;
         </div>
       </div>
 
-      <div class="toolbar filters" role="search">
+      <div class="toolbar filters" role="search" aria-label="Filter the log">
         <label class="visually-hidden" for="audit-search">Search the log</label>
         <input id="audit-search" class="input" type="search" placeholder="Search who or what" [value]="typed()"
           (input)="type($any($event.target).value)" />

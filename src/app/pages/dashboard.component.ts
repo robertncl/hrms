@@ -146,7 +146,7 @@ function listJoin(parts: string[]): string {
             <section class="card" aria-labelledby="week-title">
               <div class="card-header">
                 <h2 id="week-title">Who's out next week</h2>
-                <span class="small muted">{{ weekRange() }}</span>
+                <span class="small muted num">{{ weekRange() }}</span>
               </div>
               @if (weekBars().length) {
                 <div class="timeline week">
@@ -157,7 +157,7 @@ function listJoin(parts: string[]): string {
                   @for (bar of weekBars(); track bar.id) {
                     <span class="t-name">{{ bar.name }}</span>
                     <span class="t-bar" [class.is-pending]="bar.pending"
-                      [style.grid-column]="bar.column">{{ bar.label }}</span>
+                      [style.grid-column]="bar.column" [title]="bar.label">{{ bar.label }}</span>
                   }
                 </div>
                 <div class="legend">
@@ -240,8 +240,8 @@ function listJoin(parts: string[]): string {
     .queue-head {
       display: grid;
       gap: var(--acme-space-4);
-      padding: var(--acme-space-5) var(--acme-space-5) 0;
     }
+    /* Flush left with the rows below it. */
     .queue-head .card-header { margin: 0; padding: 0; }
     .queue-head .tabs { border-bottom: 0; }
     .rows .row-item:first-child { border-top-color: var(--acme-color-border); }
