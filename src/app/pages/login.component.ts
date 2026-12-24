@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, input, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -13,6 +13,9 @@ import { environment } from 'src/environments/environment';
   selector: 'app-login',
   template: `
     <app-auth-layout heading="Welcome back" subheading="Sign in to pick up where you left off.">
+      @if (ended()) {
+        <p class="alert alert-info" role="status">Your session has ended. Sign in again to carry on.</p>
+      }
       <form class="auth-form" (ngSubmit)="submit()">
         <div class="field">
           <label for="login-email">Work email</label>
@@ -103,6 +106,9 @@ import { environment } from 'src/environments/environment';
 export class LoginComponent {
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
+
+  /** `?ended=1`: sent here because the session ran out, not by choice. */
+  ended = input<string>('');
 
   credentials = { email: '', password: '' };
   submitting = signal(false);
