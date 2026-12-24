@@ -1,11 +1,10 @@
 import { HttpInterceptorFn } from '@angular/common/http';
 import { EnvironmentInjector, inject } from '@angular/core';
 import { from, switchMap } from 'rxjs';
+import { loadOnce } from '../shared/functions/load-once';
 
-let backend: Promise<typeof import('./demo-backend').DemoBackend> | undefined;
-
-/** The demo API's code and seed data, fetched once on first use. */
-export const loadDemoBackend = () => (backend ??= import('./demo-backend').then((m) => m.DemoBackend));
+/** The demo API's code and seed data, fetched once on first use, and again if that fails. */
+export const loadDemoBackend = loadOnce(() => import('./demo-backend').then((m) => m.DemoBackend));
 
 /**
  * Serves API requests from the in-browser demo backend, loaded on the first
