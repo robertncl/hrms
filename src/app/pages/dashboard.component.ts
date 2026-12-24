@@ -2,19 +2,8 @@ import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, signa
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
-import { toSignal } from '@angular/core/rxjs-interop';
-import { BehaviorSubject, forkJoin, of, switchMap } from 'rxjs';
-import { EmployeeService } from '../services/employee.service';
 import { TimeOffRequestService } from '../services/time-off-request.service';
-import { CandidateService } from '../services/candidate.service';
-import { CourseService } from '../services/course.service';
-import { EnrollmentService } from '../services/enrollment.service';
-import { CompensationService } from '../services/compensation.service';
-import { PerformanceService } from '../services/performance.service';
-import { JourneyService } from '../services/journey.service';
-import { DocumentService } from '../services/document.service';
-import { SurveyService } from '../services/survey.service';
-import { BenefitsService } from '../services/benefits.service';
+import { HomeDataService } from '../services/home-data.service';
 import { AuthService } from '../services/auth.service';
 import { PermissionsService } from '../services/permissions.service';
 import { Employee } from '../infrastructure/types/employee';
@@ -22,7 +11,7 @@ import { AvatarComponent } from '../shared/components/avatar.component';
 import { StatusIconComponent } from '../shared/components/status-icon.component';
 import { candidateStage } from '../shared/functions/status-badge';
 import { awayLabels } from './employees/people-table';
-import { QueueItem, QueueKind, QueueViewer, buildDecisionQueue, countByKind } from './home/decision-queue';
+import { QueueItem, QueueKind, countByKind } from './home/decision-queue';
 import { WeekBar, nextWeekBars, nextWeekDays, nextWeekRange } from './home/week-strip';
 
 const POSITIONS: Employee['position'][] = ['Developer', 'Designer', 'QA', 'Manager'];
@@ -218,6 +207,10 @@ function listJoin(parts: string[]): string {
             }
           </div>
         </div>
+      } @else if (failed()) {
+        <div class="alert alert-error" role="alert">
+          Your day didn't load. <button class="link-btn" type="button" (click)="retry()">Try again</button>
+        </div>
       } @else {
         <p class="loading">Loading your day…</p>
       }
@@ -320,11 +313,8 @@ function listJoin(parts: string[]): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class DashboardComponent {
-  private readonly employeeService = inject(EmployeeService);
+  private readonly home = inject(HomeDataService);
   private readonly timeOffRequestService = inject(TimeOffRequestService);
-  private readonly candidateService = inject(CandidateService);
-  private readonly courseService = inject(CourseService);
-  private readonly enrollmentService = inject(EnrollmentService);
   private readonly user = inject(AuthService).currentUser;
   private readonly permissions = inject(PermissionsService);
   private readonly tabButtons = viewChildren<ElementRef<HTMLButtonElement>>('tabButton');
@@ -332,36 +322,15 @@ export class DashboardComponent {
   canApprove = this.permissions.can('ApproveTimeOff');
   canHire = this.permissions.can('ManageHiring');
   private readonly canAssign = this.permissions.can('AssignTraining');
-  private readonly orgWide = this.permissions.can('OrgWideAccess');
   private readonly canDecidePay = this.permissions.can('ManageCompensation');
-  private readonly canReview = this.permissions.can('ReviewPerformance');
-  private readonly performanceService = inject(PerformanceService);
-  private readonly journeyService = inject(JourneyService);
-  private readonly runsJourneys = this.permissions.can('ManageJourneys');
-  private readonly managesDocuments = this.permissions.can('ManageDocuments');
-  private readonly documentService = inject(DocumentService);
-  private readonly surveyService = inject(SurveyService);
-  private readonly benefitsService = inject(BenefitsService);
-  private readonly compensationService = inject(CompensationService);
   canAddPeople = this.permissions.can('CreateEmployee');
   /** Approvers book for anyone; everyone else only for themselves. */
   canRequestTimeOff = computed(() => this.canApprove() || this.user()?.employeeId !== undefined);
 
-  private readonly viewer = computed<QueueViewer>(() => ({
-    canApprove: this.canApprove(),
-    canHire: this.canHire(),
-    canAssign: this.canAssign(),
-    employeeId: this.user()?.employeeId,
-    orgWide: this.orgWide(),
-    canDecidePay: this.canDecidePay(),
-    canReview: this.canReview(),
-    runsJourneys: this.runsJourneys(),
-    managesDocuments: this.managesDocuments(),
-  }));
+  private readonly viewer = this.home.viewer;
 
   readonly today = new Date();
   readonly weekDays = nextWeekDays();
-  private readonly refresh$ = new BehaviorSubject<void>(undefined);
 
   busy = signal(false);
   kind = signal<QueueKind>('all');
@@ -371,33 +340,17 @@ export class DashboardComponent {
   /** Why an approval was turned down by the API (over balance, for instance). */
   refused = signal('');
 
-  data = toSignal(
-    this.refresh$.pipe(
-      switchMap(() =>
-        forkJoin({
-          employees: this.employeeService.getEmployees(),
-          requests: this.timeOffRequestService.getRequests(),
-          // Only hiring roles may read candidates.
-          candidates: this.canHire() ? this.candidateService.getCandidates() : of([]),
-          enrollments: this.enrollmentService.getEnrollments(),
-          courses: this.courseService.getCourses(),
-          // Only HR decides pay, so only HR needs the proposals.
-          salaryChanges: this.canDecidePay() ? this.compensationService.getSalaryChanges() : of([]),
-          // Everyone may have a review of their own; the API sends only what they may see.
-          reviews: this.performanceService.getReviews(),
-          cycles: this.performanceService.getCycles(),
-          // Journeys and tasks come back only for the people the viewer may see.
-          journeys: this.journeyService.getJourneys(),
-          tasks: this.journeyService.getTasks(),
-          documents: this.documentService.getDocuments(),
-          surveys: this.surveyService.getSurveys(),
-          enrollmentWindows: this.benefitsService.getWindows(),
-          // Your own choices: HR gets everyone's, which the queue filters to theirs.
-          benefitElections: this.benefitsService.getElections(this.user()?.employeeId),
-        }),
-      ),
-    ),
-  );
+  /** Shared with the app bar's count, so the two never disagree and load only once. */
+  data = this.home.data;
+  failed = this.home.failed;
+
+  constructor() {
+    this.home.load();
+  }
+
+  retry() {
+    this.home.refresh();
+  }
 
   greeting = computed(() => {
     const hour = this.today.getHours();
@@ -409,8 +362,6 @@ export class DashboardComponent {
   private readonly employees = computed(() => this.data()?.employees ?? []);
   private readonly requests = computed(() => this.data()?.requests ?? []);
   private readonly candidates = computed(() => this.data()?.candidates ?? []);
-  private readonly enrollments = computed(() => this.data()?.enrollments ?? []);
-  private readonly courses = computed(() => this.data()?.courses ?? []);
 
   availableCount = computed(() => this.employees().filter((e) => e.isAvailable).length);
 
@@ -433,22 +384,7 @@ export class DashboardComponent {
   });
 
   /** Everything waiting on this user, time off and hiring together. */
-  queue = computed(() =>
-    buildDecisionQueue(
-      this.requests(),
-      this.candidates(),
-      this.employees(),
-      this.enrollments(),
-      this.courses(),
-      this.data()?.salaryChanges ?? [],
-      { reviews: this.data()?.reviews ?? [], cycles: this.data()?.cycles ?? [] },
-      { journeys: this.data()?.journeys ?? [], tasks: this.data()?.tasks ?? [] },
-      this.data()?.documents ?? [],
-      this.data()?.surveys ?? [],
-      { windows: this.data()?.enrollmentWindows ?? [], elections: this.data()?.benefitElections ?? [] },
-      this.viewer(),
-    ),
-  );
+  queue = this.home.queue;
 
   private readonly counts = computed(() => countByKind(this.queue()));
 
@@ -545,7 +481,7 @@ export class DashboardComponent {
       next: () => {
         this.busy.set(false);
         this.approved.set(`Approved ${item.name}'s ${request.type.toLowerCase()}.`);
-        this.refresh$.next();
+        this.home.refresh();
       },
       error: (error: HttpErrorResponse) => {
         this.busy.set(false);

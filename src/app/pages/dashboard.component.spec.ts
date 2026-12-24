@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { DashboardComponent } from './dashboard.component';
 import { EmployeeService } from '../services/employee.service';
@@ -9,6 +9,7 @@ import { TimeOffRequestService } from '../services/time-off-request.service';
 import { CandidateService } from '../services/candidate.service';
 import { CourseService } from '../services/course.service';
 import { EnrollmentService } from '../services/enrollment.service';
+import { HomeDataService } from '../services/home-data.service';
 import { AuthService } from '../services/auth.service';
 import { Employee } from '../infrastructure/types/employee';
 import { TimeOffRequest } from '../infrastructure/types/time-off-request.type';
@@ -154,6 +155,42 @@ describe('DashboardComponent', () => {
   const tabLabels = () => tabs().map((t) => t.textContent!.replace(/\s+/g, ' ').trim());
   const actionLabels = () =>
     Array.from(fixture.nativeElement.querySelectorAll('.page-actions a') as NodeListOf<HTMLElement>).map((a) => a.textContent!.trim());
+
+  it('should share one load, and its count, with the app bar', () => {
+    const home = TestBed.inject(HomeDataService);
+    const answer = new Subject<TimeOffRequest[]>();
+    mockTimeOffRequestService.getRequests.and.returnValue(answer);
+    mockTimeOffRequestService.getRequests.calls.reset();
+    // What the shell does on sign-in, then Home opening while that is under way.
+    home.start();
+    expect(home.queue()).toEqual([]);
+    render('HR Administrator');
+    expect(mockTimeOffRequestService.getRequests).toHaveBeenCalledTimes(1);
+    answer.next(requests);
+    answer.complete();
+    fixture.detectChanges();
+    expect(home.queue().length).toBe(fixture.nativeElement.querySelectorAll('.row-item').length);
+  });
+
+  it('should count again after an approval', () => {
+    const home = TestBed.inject(HomeDataService);
+    const before = home.queue().length;
+    mockTimeOffRequestService.getRequests.and.returnValue(of(requests.filter((r) => r.id !== 1)));
+    (fixture.nativeElement.querySelector('.row-actions button') as HTMLButtonElement).click();
+    expect(home.queue().length).toBe(before - 1);
+  });
+
+  it('should offer another try when Home does not load', () => {
+    mockTimeOffRequestService.getRequests.and.returnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+    TestBed.inject(HomeDataService).start();
+    fixture.detectChanges();
+    const alert = fixture.nativeElement.querySelector('[role="alert"]') as HTMLElement;
+    expect(alert.textContent).toContain("didn't load");
+    mockTimeOffRequestService.getRequests.and.returnValue(of(requests));
+    alert.querySelector('button')!.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('.row-item').length).toBe(2);
+  });
 
   it('should greet the signed-in user by first name', () => {
     expect(fixture.nativeElement.querySelector('h1').textContent).toMatch(/Good (morning|afternoon|evening), Alex/);
