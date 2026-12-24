@@ -88,7 +88,7 @@ describe('SurveyComponent', () => {
       .toEqual(['eNPS +21', 'Promoters (9–10) 43%', 'Passives (7–8) 35%', 'Detractors (0–6) 22%']);
     expect(text('.statements li span')).toBe('I know what is expected of me.');
     expect(text('.data-table tbody tr')).toContain('Engineering');
-    expect(el().textContent).toContain('1 department is left out for having fewer than 3 answers.');
+    expect(el().textContent).toContain('1 department is left out so that no group of fewer than 3 answers can be seen or worked out.');
     expect(el().querySelector('.comments')).toBeNull();
   });
 

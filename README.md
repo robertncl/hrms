@@ -120,7 +120,8 @@ People › Surveys runs anonymous surveys. HR starts one from the quarterly puls
 - **Anonymity:**
   - Answers are stored without who gave them or when. The API keeps only the list of who has answered, so nobody answers twice and response rates can be counted, and it never returns that list.
   - No route returns anyone's answers, only totals.
-  - Any group under 3 answers (the whole survey, or a department) is left out of the results.
+  - Any group under 3 answers (the whole survey, or a department) is left out of the results. If the departments left out hold fewer than 3 answers between them, the next smallest is left out too, so nobody's answers can be worked out by subtraction.
+  - Stored answers are shuffled each time one arrives, so their order never matches the audit log's.
   - The audit log records that someone answered, never what they said.
 - **Results:**
   - HR sees results at any time: response rate, eNPS (promoters, passives, detractors), the share agreeing with each statement, a department breakdown, and comments in random order.
