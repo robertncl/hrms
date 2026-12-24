@@ -40,6 +40,13 @@ describe('LoginComponent', () => {
     expect(component).toBeTruthy();
   });
 
+  it('should say so when the session ran out', () => {
+    expect(fixture.nativeElement.querySelector('.alert-info')).toBeNull();
+    fixture.componentRef.setInput('ended', '1');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.alert-info').textContent).toContain('Your session has ended');
+  });
+
   it('should keep the submit button disabled while a field is empty', () => {
     const button: HTMLButtonElement = fixture.nativeElement.querySelector('button[type="submit"]');
     expect(button.disabled).toBeTrue();

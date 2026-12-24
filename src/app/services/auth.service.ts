@@ -57,6 +57,17 @@ export class AuthService {
         );
     }
 
+    /**
+     * The API no longer accepts `token`. Forgets the session it belonged to,
+     * and says whether there was one: a late answer about an earlier session
+     * must not sign out the one that replaced it.
+     */
+    endExpiredSession(token: string): boolean {
+        if (this.getToken() !== token) return false;
+        this.clearSession();
+        return true;
+    }
+
     getToken(): string | null {
         return sessionStorage.getItem(TOKEN_KEY);
     }

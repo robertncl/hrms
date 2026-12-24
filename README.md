@@ -22,7 +22,7 @@ The accounts used to be `admin@hrms.demo` and `lead@hrms.demo`. Signing in with 
 
 Sign-ins work the way a real API's should:
 
-- **Sessions:** a token is 32 random bytes that the API looks up in its own list of sessions. It says nothing about the account, and the list keeps only a hash of it. A session lasts 12 hours, and signing out ends it at once.
+- **Sessions:** a token is 32 random bytes that the API looks up in its own list of sessions. It says nothing about the account, and the list keeps only a hash of it. A session lasts 12 hours, and signing out ends it at once. If it runs out while a page is open, the next request returns you to sign-in, which says why.
 - **Passwords:** a registered account needs a valid email address and a password of 8 to 128 characters. The demo keeps only a salted PBKDF2-SHA256 hash of the password, never the password itself.
 - **Wrong passwords:** after five wrong passwords for one address, that address can't sign in for five minutes.
 
