@@ -1549,6 +1549,17 @@ describe('DemoBackend', () => {
       expect((await log(`?from=${daysFromToday(1)}`)).total).toBe(0);
     });
 
+    it("should filter by the reader's own day, not the UTC one", async () => {
+      // Just after midnight and just before it: one of the two is on another UTC day unless this machine is on UTC.
+      const at = (h: number, m: number) => new Date(2026, 5, 10, h, m).toISOString();
+      backend['db']['audit-log'] = [at(0, 5), at(23, 55)].map((time, i) => ({
+        id: i + 1, at: time, actor: 'A', action: 'Updated' as const, entity: 'employees', summary: 'x',
+      }));
+      expect((await request(http.get<AuditPage>('/audit-log?from=2026-06-10&to=2026-06-10'))).total).toBe(2);
+      expect((await request(http.get<AuditPage>('/audit-log?to=2026-06-09'))).total).toBe(0);
+      expect((await request(http.get<AuditPage>('/audit-log?from=2026-06-11'))).total).toBe(0);
+    });
+
     it('should be readable by HR only, and never changeable', async () => {
       expect(await message(request(http.delete('/audit-log')))).toBe('405 The audit log is read-only.');
       expect(await message(request(http.patch('/audit-log/1', {})))).toContain('404');

@@ -312,8 +312,9 @@ export class DemoBackend {
             && (!entity || e.entity === entity)
             && (!action || e.action === action)
             && (!employeeId || e.employeeId === Number(employeeId))
-            && (!from || e.at.slice(0, 10) >= from)
-            && (!to || e.at.slice(0, 10) <= to));
+            // `at` is in UTC; the dates picked, and the times shown, are the reader's own.
+            && (!from || toIsoDate(new Date(e.at)) >= from)
+            && (!to || toIsoDate(new Date(e.at)) <= to));
         const limit = Math.min(Math.max(Number(query.get('limit')) || 50, 1), 500);
         const offset = Math.max(Number(query.get('offset')) || 0, 0);
         const newestFirst = [...matching].reverse();

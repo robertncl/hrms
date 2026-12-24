@@ -1,5 +1,6 @@
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { EMPTY, Subject, catchError, debounceTime, map, switchMap } from 'rxjs';
 import { RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
 import { AUDIT_ACTIONS, AUDIT_ENTITY_LABELS, AuditEntry, AuditQuery } from 'src/app/infrastructure/types/audit';
@@ -9,6 +10,8 @@ import { PeopleSectionsComponent } from 'src/app/shared/components/people-sectio
 import { csvCell } from 'src/app/pages/employees/people-table';
 
 const PAGE = 50;
+/** How long typing has to pause before the log is searched. */
+const TYPING_PAUSE_MS = 250;
 
 /**
  * Who changed what, and when. Every change, refusal and sign-in the API
@@ -34,8 +37,8 @@ const PAGE = 50;
 
       <div class="toolbar filters" role="search">
         <label class="visually-hidden" for="audit-search">Search the log</label>
-        <input id="audit-search" class="input" type="search" placeholder="Search who or what" [value]="q()"
-          (input)="q.set($any($event.target).value)" />
+        <input id="audit-search" class="input" type="search" placeholder="Search who or what" [value]="typed()"
+          (input)="type($any($event.target).value)" />
         <label class="visually-hidden" for="audit-entity">Kind of record</label>
         <select id="audit-entity" class="input" (change)="entity.set($any($event.target).value)">
           <option value="" [selected]="!entity()">Every kind</option>
@@ -150,6 +153,9 @@ export class AuditLogComponent {
   readonly entities = Object.entries(AUDIT_ENTITY_LABELS).map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
   readonly String = String;
 
+  /** What is in the search box; `q` follows it once typing pauses. */
+  readonly typed = signal('');
+  private readonly typing = new Subject<string>();
   readonly q = signal('');
   readonly entity = signal('');
   readonly action = signal('');
@@ -174,30 +180,47 @@ export class AuditLogComponent {
     to: this.to() || undefined,
   }));
 
+  private readonly loads = new Subject<{ query: AuditQuery; offset: number }>();
+
   constructor() {
+    this.typing.pipe(debounceTime(TYPING_PAUSE_MS), takeUntilDestroyed()).subscribe((q) => this.q.set(q));
+    // switchMap: a slower answer to earlier filters must not replace the current ones.
+    this.loads.pipe(
+      switchMap(({ query, offset }) => this.audit.getEntries({ ...query, limit: PAGE, offset }).pipe(
+        map((page) => ({ page, offset })),
+        catchError((error: HttpErrorResponse) => {
+          this.loading.set(false);
+          this.error.set(error.error?.message ?? "The log didn't load. Try again.");
+          return EMPTY;
+        }),
+      )),
+      takeUntilDestroyed(),
+    ).subscribe(({ page, offset }) => {
+      this.loading.set(false);
+      this.total.set(page.total);
+      this.entries.update((entries) => (offset ? [...entries, ...page.entries] : page.entries));
+    });
     // A profile's History link opens the log on that person.
     effect(() => {
       const id = this.employeeId();
       if (id) this.person.set(id);
     });
     // Any filter change starts the list again from the newest entry.
-    effect(() => this.load(this.query(), 0));
+    effect(() => {
+      const query = this.query();
+      untracked(() => this.load(query, 0));
+    });
   }
 
   private load(query: AuditQuery, offset: number) {
     this.loading.set(true);
     this.error.set('');
-    this.audit.getEntries({ ...query, limit: PAGE, offset }).subscribe({
-      next: (page) => {
-        this.loading.set(false);
-        this.total.set(page.total);
-        this.entries.set(offset ? [...this.entries(), ...page.entries] : page.entries);
-      },
-      error: (error: HttpErrorResponse) => {
-        this.loading.set(false);
-        this.error.set(error.error?.message ?? "The log didn't load. Try again.");
-      },
-    });
+    this.loads.next({ query, offset });
+  }
+
+  type(value: string) {
+    this.typed.set(value);
+    this.typing.next(value);
   }
 
   loadMore() {
@@ -205,6 +228,7 @@ export class AuditLogComponent {
   }
 
   clear() {
+    this.type('');
     this.q.set('');
     this.entity.set('');
     this.action.set('');
