@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { of, throwError } from 'rxjs';
+import { Subject, of, throwError } from 'rxjs';
 import { AuditEntry } from 'src/app/infrastructure/types/audit';
 import { AuditService } from 'src/app/services/audit.service';
 import { AuthService } from 'src/app/services/auth.service';
@@ -75,6 +75,36 @@ describe('AuditLogComponent', () => {
     component.clear();
     fixture.detectChanges();
     expect(component.filtered()).toBeFalse();
+  });
+
+  it('should wait for a pause in typing before searching', () => {
+    // debounceTime reads the date as well as setting timers.
+    jasmine.clock().install().mockDate(new Date());
+    try {
+      getEntries.calls.reset();
+      for (const text of ['l', 'li', 'lia']) component.type(text);
+      jasmine.clock().tick(249);
+      fixture.detectChanges();
+      expect(getEntries).not.toHaveBeenCalled();
+      jasmine.clock().tick(1);
+      fixture.detectChanges();
+      expect(getEntries).toHaveBeenCalledTimes(1);
+      expect(getEntries).toHaveBeenCalledWith(jasmine.objectContaining({ q: 'lia', offset: 0 }));
+    } finally {
+      jasmine.clock().uninstall();
+    }
+  });
+
+  it('should ignore a late answer to earlier filters', () => {
+    const slow = new Subject<unknown>();
+    getEntries.and.returnValue(slow);
+    component.action.set('Refused');
+    fixture.detectChanges();
+    getEntries.and.returnValue(of({ total: 1, entries: [entry(7)] }));
+    component.action.set('Created');
+    fixture.detectChanges();
+    slow.next({ total: 1, entries: [entry(99)] });
+    expect(component.entries().map((e) => e.id)).toEqual([7]);
   });
 
   it("should open on a person from a profile's History link", async () => {
