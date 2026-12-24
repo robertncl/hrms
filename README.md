@@ -207,6 +207,7 @@ To point the app at a real API instead, set `demo: false` and `apiUrl` in `src/e
 
 - `POST /api/auth/login`, `POST /api/auth/logout` and `POST /api/auth/register`.
 - `GET /api/auth/session`, which returns the signed-in user and their current permissions. The app calls it at startup, so a role change takes effect without signing out, and an expired session sends you back to sign in.
+- `/employees`. A record that makes no sense gets a `422` saying why: a missing name, an unknown role or department, or a manager who isn't in People or already reports to them. When someone is removed, their reports move up to that person's manager, and their id is never used again.
 - `/projects`, readable by everyone signed in; only HR (`EditEmployeeGeneralDetails` with `OrgWideAccess`) creates, changes or removes them.
 - `/courses` and `/enrollments` for learning, filterable by `courseId` and `employeeId`. The API derives each enrollment's `status` and `progress` from `completedModules`, returns enrollments only for the caller and the people they assign training to, and gives each course an `enrolledCount` and `completedCount` for everyone.
 - `/benefit-plans` and `/enrollment-windows` (everyone reads; `ManageBenefits` writes), and `/benefit-elections` and `/special-enrollments`, returned only to the person and HR. A choice is `POST /benefit-elections`; the API sets its start date and reason from whichever window is open.

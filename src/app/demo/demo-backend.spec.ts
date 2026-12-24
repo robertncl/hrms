@@ -748,6 +748,46 @@ describe('DemoBackend', () => {
     });
   });
 
+  describe('employee records', () => {
+    const hire = { firstName: 'New', lastName: 'Person', email: 'new.person@acme.com', position: 'QA', level: 'Junior' };
+
+    it('should refuse a record that makes no sense, on creation and on edit', async () => {
+      await expectError(request(http.post('/employees', { firstName: 'Only' })), 422);
+      await expectError(request(http.post('/employees', { ...hire, managerId: 999 })), 422);
+      await expectError(request(http.patch('/employees/2', { level: 'Emperor' })), 422);
+      await expectError(request(http.patch('/employees/2', { managerId: 2 })), 422);
+      // Liam reports to Olivia, so she can't report to him.
+      await expectError(request(http.patch('/employees/1', { managerId: 2 })), 422);
+    });
+
+    it('should drop fields a person does not have', async () => {
+      const { id } = await request(http.post<Employee>('/employees', { ...hire, isAdmin: true }));
+      expect(Object.keys(backend['db'].employees.find(e => e.id === id)!)).not.toContain('isAdmin');
+    });
+
+    it("should never give a newcomer a leaver's id", async () => {
+      const newest = Math.max(...seed.employees.map(e => e.id));
+      await request(http.delete(`/employees/${newest}`));
+      const { id } = await request(http.post<Employee>('/employees', hire));
+      expect(id).toBe(newest + 1);
+      await request(http.delete(`/employees/${id}`));
+      expect((await request(http.post<Employee>('/employees', hire))).id).toBe(newest + 2);
+    });
+
+    it("should pass a leaver's reports up to their manager, and log it", async () => {
+      // Henry reports to Evelyn, who reports to Olivia.
+      const henry = seed.employees.find(e => e.id === 18)!;
+      const evelyn = seed.employees.find(e => e.id === henry.managerId)!;
+      await request(http.delete(`/employees/${evelyn.id}`));
+      expect((await request(http.get<Employee>('/employees/18'))).managerId).toBe(evelyn.managerId!);
+      const log = await request(http.get<AuditPage>('/audit-log?employeeId=18'));
+      expect(log.entries[0].changes).toEqual([{ field: 'managerId', from: String(evelyn.id), to: String(evelyn.managerId) }]);
+      // Nobody above the leaver: their reports are left at the top.
+      await request(http.delete('/employees/1'));
+      expect((await request(http.get<Employee>('/employees/18'))).managerId).toBeNull();
+    });
+  });
+
   describe('org structure', () => {
     it('should give every seeded person a department and a job title', async () => {
       const employees = await request(http.get<Employee[]>('/employees'));

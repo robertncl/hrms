@@ -41,6 +41,8 @@ export type DemoDatabase = {
     enrollments: StoredEnrollment[];
     /** Append-only: written by the API, never through the REST routes. */
     'audit-log': AuditEntry[];
+    /** The highest id ever removed from each collection, so none is handed out twice. */
+    'last-ids'?: Partial<Record<string, number>>;
 } & CompensationData & PerformanceData & JourneyData & DocumentData & SurveyData & BenefitData;
 
 export type StoredEnrollment = Omit<Enrollment, 'status' | 'progress'>;
