@@ -252,6 +252,36 @@ describe('DemoBackend', () => {
       expect(forCourse.length).toBe(seed.employees.length);
     });
 
+    it("should show each person's training only to them and whoever assigns it", async () => {
+      const whose = async () => new Set((await request(http.get<Enrollment[]>('/enrollments'))).map(e => e.employeeId));
+      expect((await whose()).size).toBe(seed.employees.length);
+      const someoneElses = seed.enrollments.find(e => e.employeeId === 3)!;
+
+      await signIn('employee@acme.com');
+      expect([...await whose()]).toEqual([15]);
+      expect(await request(http.get<Enrollment[]>('/enrollments?employeeId=3'))).toEqual([]);
+      await expectError(request(http.get(`/enrollments/${someoneElses.id}`)), 404);
+
+      await signIn('lead@acme.com');
+      const team = await whose();
+      expect(team.has(2)).toBeTrue();
+      expect(team.has(3)).toBeFalse();
+
+      await signIn('recruiter@acme.com');
+      expect((await whose()).size).toBe(0);
+    });
+
+    it("should give everyone a course's totals, worked out and never stored", async () => {
+      const id = seed.courses[0].id;
+      const everyone = await request(http.get<Enrollment[]>(`/enrollments?courseId=${id}`));
+      await request(http.patch(`/courses/${id}`, { enrolledCount: 999 }));
+      await signIn('employee@acme.com');
+      const course = await request(http.get<Course>(`/courses/${id}`));
+      expect(course.enrolledCount).toBe(everyone.length);
+      expect(course.completedCount).toBe(everyone.filter(e => e.status === 'Completed').length);
+      expect(Object.keys(backend['db'].courses[0])).not.toContain('enrolledCount');
+    });
+
     it('should reject a duplicate enrollment and an unknown course', async () => {
       await expectError(request(http.post('/enrollments', { courseId: 1, employeeId: 1 })), 409);
       await expectError(request(http.post('/enrollments', { courseId: 999, employeeId: 1 })), 400);
@@ -522,8 +552,8 @@ describe('DemoBackend', () => {
         expect(await refusal(request(http.delete(`/enrollments/${assigned.id}`)))).toBe('allowed');
         expect(await refusal(request(http.post('/enrollments', { courseId: 4, employeeId: 3 })))).toBe(OUTSIDE_TEAM);
 
-        const enrollments = await request(http.get<Enrollment[]>('/enrollments'));
-        const other = enrollments.find((e) => e.employeeId === 3)!;
+        // From the data itself: the API doesn't show a lead another team's training.
+        const other = backend['db'].enrollments.find((e) => e.employeeId === 3)!;
         expect(await refusal(request(http.patch(`/enrollments/${other.id}`, { dueDate: daysFromToday(90) })))).toBe(OUTSIDE_TEAM);
         expect(await refusal(request(http.delete(`/enrollments/${other.id}`)))).toBe(OUTSIDE_TEAM);
       });
@@ -585,7 +615,7 @@ describe('DemoBackend', () => {
       await signIn('employee@acme.com');
       const enrollments = await request(http.get<Enrollment[]>('/enrollments'));
       const own = enrollments.find((e) => e.employeeId === 15 && e.status !== 'Completed')!;
-      const other = enrollments.find((e) => e.employeeId !== 15)!;
+      const other = backend['db'].enrollments.find((e) => e.employeeId !== 15)!;
 
       const updated = await request(http.patch<Enrollment>(`/enrollments/${own.id}`, { completedModules: own.completedModules + 1 }));
       expect(updated.completedModules).toBe(own.completedModules + 1);

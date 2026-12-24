@@ -28,7 +28,7 @@ import { IconComponent } from 'src/app/shared/components/icon.component';
 import { ProgressMeterComponent } from 'src/app/shared/components/progress-meter.component';
 import { enableLightDismissFallback } from 'src/app/shared/functions/light-dismiss';
 import { daysFromToday } from 'src/app/shared/functions/dates';
-import { completionRate, enrollmentLabel, enrollmentTone, formatDuration, isOverdue } from './learning';
+import { enrollmentLabel, enrollmentTone, formatDuration, isOverdue, trainingTotals } from './learning';
 
 const DEFAULT_DUE_DAYS = 30;
 
@@ -82,13 +82,13 @@ const DEFAULT_DUE_DAYS = 30;
           <section class="card">
             <h2>Summary</h2>
             <dl class="details-list">
-              <dt>Enrolled</dt><dd>{{ enrollments().length }}</dd>
-              <dt>Completed</dt><dd>{{ completedCount() }}</dd>
-              <dt>Overdue</dt><dd>{{ overdueCount() }}</dd>
+              <dt>Enrolled</dt><dd>{{ totals().enrolled }}</dd>
+              <dt>Completed</dt><dd>{{ totals().completed }}</dd>
+              <dt>{{ !canAssign() ? 'Overdue (you)' : orgWide() ? 'Overdue' : 'Overdue in your team' }}</dt><dd>{{ overdueCount() }}</dd>
             </dl>
             <div class="summary-meter">
               <span class="muted small">Completion</span>
-              <app-progress-meter [value]="rate()" label="Course completion" />
+              <app-progress-meter [value]="totals().rate" label="Course completion" />
             </div>
           </section>
         </div>
@@ -197,7 +197,7 @@ const DEFAULT_DUE_DAYS = 30;
         @if (confirmingDelete()) {
           <app-confirmation-dialog
             title="Delete course?"
-            [message]="'“' + course.title + '” and its ' + enrollments().length + ' enrollments will be removed.'"
+            [message]="'“' + course.title + '” and its ' + totals().enrolled + ' enrollments will be removed.'"
             confirmLabel="Delete course"
             [destructive]="true"
             [onConfirm]="deleteCourse"
@@ -312,6 +312,7 @@ export class CourseDetailsComponent {
   });
   /** The table: everyone for assigners, just your own enrollment otherwise. */
   private readonly access = inject(AccessScope);
+  readonly orgWide = this.access.orgWide;
   /** Whose training this viewer manages: everyone org-wide, otherwise their reporting line. */
   private readonly scope = computed(() => this.access.of(this.employees()));
 
@@ -324,9 +325,9 @@ export class CourseDetailsComponent {
   rows = computed(() =>
     this.enrollments().filter((e) => this.manages(e) || e.employeeId === this.user()?.employeeId),
   );
-  completedCount = computed(() => this.enrollments().filter((e) => e.status === 'Completed').length);
-  overdueCount = computed(() => this.enrollments().filter((e) => isOverdue(e)).length);
-  rate = computed(() => completionRate(this.enrollments()));
+  /** Everyone's, as counts from the API. The list below holds only the people this viewer may see. */
+  totals = computed(() => trainingTotals(this.data.hasValue() ? [this.data.value().course] : [], this.enrollments()));
+  overdueCount = computed(() => this.rows().filter((e) => isOverdue(e)).length);
 
   /** Employees who can still be assigned, filtered by the dialog's search. */
   assignable = computed(() => {

@@ -31,6 +31,25 @@ export function completionRate(enrollments: Pick<Enrollment, 'status'>[]): numbe
   return Math.round((enrollments.filter((e) => e.status === 'Completed').length / enrollments.length) * 100);
 }
 
+/**
+ * How many are enrolled on `courses` and how many have finished. The API
+ * counts everyone, since most people may only see their own enrollments;
+ * without its counts, the enrollments at hand are counted instead.
+ */
+export function trainingTotals(
+  courses: Pick<Course, 'id' | 'enrolledCount' | 'completedCount'>[],
+  enrollments: Pick<Enrollment, 'courseId' | 'status'>[],
+): { enrolled: number; completed: number; rate: number } {
+  let enrolled = 0;
+  let completed = 0;
+  for (const course of courses) {
+    const own = enrollments.filter((e) => e.courseId === course.id);
+    enrolled += course.enrolledCount ?? own.length;
+    completed += course.completedCount ?? own.filter((e) => e.status === 'Completed').length;
+  }
+  return { enrolled, completed, rate: enrolled ? Math.round((completed / enrolled) * 100) : 0 };
+}
+
 export function formatDuration(course: Pick<Course, 'durationHours'>): string {
   const hours = course.durationHours;
   if (hours < 1) return `${Math.round(hours * 60)} min`;
