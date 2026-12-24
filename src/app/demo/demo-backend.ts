@@ -570,6 +570,7 @@ export class DemoBackend {
         if (JOURNEY_RECORDS.includes(collection)) return this.seesJourney(account, row['employeeId']);
         if (collection === 'documents') return this.seesDocument(account, row);
         if (collection === 'surveys') return this.seesSurvey(account, row as unknown as StoredSurvey);
+        if (collection === 'enrollments') return this.seesTraining(account, row['employeeId']);
         if (collection === 'benefit-elections' || collection === 'special-enrollments') {
             return row['employeeId'] === account.employeeId || permissionsFor(account.role).ManageBenefits;
         }
@@ -584,6 +585,13 @@ export class DemoBackend {
     private decidesLeave(account: DemoAccount, employeeId: unknown): boolean {
         if (account.employeeId !== undefined && employeeId === account.employeeId) return true;
         return permissionsFor(account.role).ApproveTimeOff
+            && typeof employeeId === 'number' && inScope(this.scope(account), employeeId);
+    }
+
+    /** Whether `account` sees `employeeId`'s training: their own, or anyone in scope they assign it to. */
+    private seesTraining(account: DemoAccount, employeeId: unknown): boolean {
+        if (account.employeeId !== undefined && employeeId === account.employeeId) return true;
+        return permissionsFor(account.role).AssignTraining
             && typeof employeeId === 'number' && inScope(this.scope(account), employeeId);
     }
 
@@ -981,6 +989,13 @@ export class DemoBackend {
             // that covers today immediately marks the employee as away.
             (copy as unknown as Employee).isAvailable = !this.awayToday().has(row.id);
         }
+        if (collection === 'courses') {
+            // Totals only: whose training it is stays with them and whoever assigns it.
+            const enrolled = this.db.enrollments.filter(e => e.courseId === row.id);
+            const total = this.moduleCount(row.id);
+            copy['enrolledCount'] = enrolled.length;
+            copy['completedCount'] = enrolled.filter(e => e.completedModules > 0 && e.completedModules >= total).length;
+        }
         if (collection === 'enrollments') {
             const enrollment = copy as unknown as Enrollment;
             const total = this.moduleCount(enrollment.courseId);
@@ -1358,6 +1373,12 @@ export class DemoBackend {
 
     /** Keeps stored rows consistent: enrollment progress stays in range and completion is dated. */
     private normalize(collection: Collection, row: Row): Row {
+        if (collection === 'courses') {
+            // Worked out for each reader, never stored.
+            delete row['enrolledCount'];
+            delete row['completedCount'];
+            return row;
+        }
         if (collection !== 'enrollments') {
             return row;
         }

@@ -15,7 +15,7 @@ import { AvatarComponent } from 'src/app/shared/components/avatar.component';
 import { BarListComponent, BarListItem } from 'src/app/shared/components/bar-list.component';
 import { IconComponent } from 'src/app/shared/components/icon.component';
 import { ProgressMeterComponent } from 'src/app/shared/components/progress-meter.component';
-import { COURSE_CATEGORIES, completionRate, formatDuration, isOverdue } from './learning';
+import { COURSE_CATEGORIES, formatDuration, isOverdue, trainingTotals } from './learning';
 
 @Component({
   selector: 'app-learning-overview',
@@ -47,8 +47,8 @@ import { COURSE_CATEGORIES, completionRate, formatDuration, isOverdue } from './
           </div>
           <div class="card stat">
             <span class="stat-label">Overdue</span>
-            <span class="stat-value">{{ overdue().length }}</span>
-            <span class="stat-note">Past their due date</span>
+            <span class="stat-value">{{ overdueList().length }}</span>
+            <span class="stat-note">{{ !canAssign() ? 'Of your own courses' : orgWide() ? 'Past their due date' : 'In your team' }}</span>
           </div>
           <div class="card stat">
             <span class="stat-label">Mandatory training</span>
@@ -61,7 +61,7 @@ import { COURSE_CATEGORIES, completionRate, formatDuration, isOverdue } from './
           <section class="card">
             <div class="card-header">
               <h2>{{ !canAssign() ? 'Your overdue training' : orgWide() ? 'Overdue training' : "Your team's overdue training" }}</h2>
-              <span class="muted small">{{ overdueList().length }} assignments</span>
+              <span class="muted small">{{ overdueList().length }} {{ overdueList().length === 1 ? 'assignment' : 'assignments' }}</span>
             </div>
             @if (overdueList().length) {
               <ul class="list">
@@ -120,8 +120,8 @@ import { COURSE_CATEGORIES, completionRate, formatDuration, isOverdue } from './
                 <p class="muted small">{{ course.format }} · {{ duration(course) }} · {{ course.modules.length }} modules</p>
                 <p class="description">{{ course.description }}</p>
                 <div class="course-foot">
-                  <span class="muted small">{{ enrollmentsFor(course.id).length }} enrolled</span>
-                  <app-progress-meter [value]="rateFor(course.id)" [label]="course.title + ' completion'" />
+                  <span class="muted small">{{ totalsFor(course).enrolled }} enrolled</span>
+                  <app-progress-meter [value]="totalsFor(course).rate" [label]="course.title + ' completion'" />
                 </div>
               </article>
             } @empty {
@@ -245,17 +245,15 @@ export class LearningOverviewComponent {
   private readonly employeeNames = computed(
     () => new Map((this.data.hasValue() ? this.data.value().employees : []).map((e) => [e.id, `${e.firstName} ${e.lastName}`])),
   );
-  private readonly enrollmentsByCourse = computed(() => {
-    const byCourse = new Map<number, Enrollment[]>();
-    for (const enrollment of this.enrollments()) {
-      byCourse.set(enrollment.courseId, [...(byCourse.get(enrollment.courseId) ?? []), enrollment]);
-    }
-    return byCourse;
-  });
+  /** Per course, for the whole company: counts only, as the API gives them. */
+  private readonly totals = computed(
+    () => new Map(this.courses().map((course) => [course.id, trainingTotals([course], this.enrollments())])),
+  );
+  private readonly overall = computed(() => trainingTotals(this.courses(), this.enrollments()));
 
-  activeCount = computed(() => this.enrollments().filter((e) => e.status !== 'Completed').length);
-  overallRate = computed(() => completionRate(this.enrollments()));
-  overdue = computed(() =>
+  activeCount = computed(() => this.overall().enrolled - this.overall().completed);
+  overallRate = computed(() => this.overall().rate);
+  private readonly overdue = computed(() =>
     this.enrollments()
       .filter((e) => isOverdue(e))
       .sort((a, b) => (a.dueDate ?? '').localeCompare(b.dueDate ?? '')),
@@ -268,17 +266,14 @@ export class LearningOverviewComponent {
       (e) => e.employeeId === this.ownId() || (this.canAssign() && inScope(scope, e.employeeId)),
     );
   });
-  mandatoryRate = computed(() => {
-    const mandatory = new Set(this.courses().filter((c) => c.mandatory).map((c) => c.id));
-    return completionRate(this.enrollments().filter((e) => mandatory.has(e.courseId)));
-  });
+  mandatoryRate = computed(() => trainingTotals(this.courses().filter((c) => c.mandatory), this.enrollments()).rate);
 
   completionByCourse = computed<BarListItem[]>(() =>
     this.courses()
-      .filter((course) => this.enrollmentsFor(course.id).length)
+      .filter((course) => this.totalsFor(course).enrolled)
       .map((course) => ({
         label: course.title,
-        value: this.rateFor(course.id),
+        value: this.totalsFor(course).rate,
         link: ['/learning/courses', course.id],
       })),
   );
@@ -293,12 +288,8 @@ export class LearningOverviewComponent {
     );
   });
 
-  enrollmentsFor(courseId: number): Enrollment[] {
-    return this.enrollmentsByCourse().get(courseId) ?? [];
-  }
-
-  rateFor(courseId: number): number {
-    return completionRate(this.enrollmentsFor(courseId));
+  totalsFor(course: Course) {
+    return this.totals().get(course.id) ?? trainingTotals([course], this.enrollments());
   }
 
   employeeName(id: number): string {

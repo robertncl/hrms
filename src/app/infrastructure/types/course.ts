@@ -11,6 +11,9 @@ export type Course = {
   /** Mandatory courses are assigned to every new employee automatically. */
   mandatory: boolean;
   modules: string[];
+  /** Derived by the API: how many people are enrolled, and how many have finished. Never says who. */
+  enrolledCount?: number;
+  completedCount?: number;
 };
 
 export type EnrollmentStatus = 'Not started' | 'In progress' | 'Completed';

@@ -119,6 +119,7 @@ import { PaySummary, STANDING_LABEL, paySummary } from '../compensation/compensa
             }
           </section>
 
+          @if (canSeeTraining()) {
           <section class="card" aria-labelledby="learning-title">
             <div class="card-header">
               <h2 id="learning-title">Learning</h2>
@@ -150,6 +151,7 @@ import { PaySummary, STANDING_LABEL, paySummary } from '../compensation/compensa
               <p class="loading">Loading training…</p>
             }
           </section>
+          }
         </div>
 
         <div class="stack">
@@ -470,6 +472,7 @@ export class EmployeeDetailsComponent implements OnInit {
 
   private readonly canEdit = this.permissions.can('EditEmployeeGeneralDetails');
   private readonly canApprove = this.permissions.can('ApproveTimeOff');
+  private readonly canAssign = this.permissions.can('AssignTraining');
   private readonly access = inject(AccessScope);
   private readonly leaveBalanceService = inject(LeaveBalanceService);
   private readonly compensationService = inject(CompensationService);
@@ -499,6 +502,8 @@ export class EmployeeDetailsComponent implements OnInit {
   private readonly canSeeAllPrivate = this.permissions.can('EditEmployeePrivateDetails');
   /** Private details are for HR and for the person themselves. */
   isSelf = computed(() => this.user()?.employeeId === this.employee?.id);
+  /** Training is for the person and whoever assigns it to them, as the API has it. */
+  canSeeTraining = computed(() => this.isSelf() || (this.canAssign() && this.inScope()));
   canSeePrivate = computed(() => this.canSeeAllPrivate() || this.isSelf());
 
   projects = signal<Project[]>([]);
