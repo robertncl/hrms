@@ -33,7 +33,7 @@ const fullName = (e: Employee) => `${e.firstName} ${e.lastName}`;
         </div>
       </div>
 
-      <div class="toolbar" role="search">
+      <div class="toolbar" role="search" aria-label="Search the org chart">
         <div class="search">
           <app-icon name="search" [size]="16" />
           <label class="visually-hidden" for="org-search">Find someone in the org chart</label>

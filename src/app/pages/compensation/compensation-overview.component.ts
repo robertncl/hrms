@@ -114,7 +114,7 @@ const LEVELS = ['Junior', 'Middle', 'Senior', 'Lead'] as const;
 
         @switch (tab()) {
           @case ('people') {
-            <div class="toolbar" role="search">
+            <div class="toolbar" role="search" aria-label="Filter pay">
               <label class="visually-hidden" for="pay-search">Search people</label>
               <input id="pay-search" class="input" type="search" placeholder="Search by name or job title"
                 [value]="search()" (input)="search.set($any($event.target).value)" />

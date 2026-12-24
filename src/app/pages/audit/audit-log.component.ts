@@ -32,7 +32,7 @@ const PAGE = 50;
         </div>
       </div>
 
-      <div class="toolbar filters" role="search">
+      <div class="toolbar filters" role="search" aria-label="Filter the log">
         <label class="visually-hidden" for="audit-search">Search the log</label>
         <input id="audit-search" class="input" type="search" placeholder="Search who or what" [value]="q()"
           (input)="q.set($any($event.target).value)" />

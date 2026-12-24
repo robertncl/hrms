@@ -93,7 +93,7 @@ import { COURSE_CATEGORIES, completionRate, formatDuration, isOverdue } from './
         <section class="catalog" aria-labelledby="catalog-title">
           <div class="catalog-header">
             <h2 id="catalog-title">Course catalog</h2>
-            <div class="toolbar" role="search">
+            <div class="toolbar" role="search" aria-label="Filter courses">
               <label class="visually-hidden" for="course-search">Search courses</label>
               <input id="course-search" class="input" type="search" placeholder="Search courses"
                 [value]="search()" (input)="search.set($any($event.target).value)" />

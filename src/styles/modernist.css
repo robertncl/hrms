@@ -318,6 +318,10 @@ samp {
   overflow: visible;
 }
 
+/* Between a tablet and a full window a wide table scrolls in its own box,
+   rather than stretching the page and everything above it. */
+.table-wrap { overflow-x: auto; }
+
 /* A section title sits under that rule at heading-2. */
 .card > h2,
 .card-title,

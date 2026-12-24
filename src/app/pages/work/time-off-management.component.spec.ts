@@ -186,9 +186,19 @@ describe('TimeOffManagementComponent', () => {
     expect(rows()[0].textContent).toContain('No clashes');
   });
 
+  it('should move between the status tabs with the arrow keys', () => {
+    const tabs = () => Array.from(fixture.nativeElement.querySelectorAll('[role="tablist"] [role="tab"]') as NodeListOf<HTMLButtonElement>);
+    expect(tabs().map((t) => t.tabIndex)).toEqual([0, -1, -1]);
+    tabs()[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true }));
+    fixture.detectChanges();
+    expect(tabs()[1].getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(tabs()[1]);
+    expect(fixture.nativeElement.querySelector('[role="tabpanel"]').getAttribute('aria-labelledby')).toBe(tabs()[1].id);
+  });
+
   it('should bulk-approve every waiting request with no clash', () => {
     const bulk = Array.from(
-      fixture.debugElement.nativeElement.querySelectorAll('.tabs button') as NodeListOf<HTMLButtonElement>,
+      fixture.debugElement.nativeElement.querySelectorAll('.tabs-bar button') as NodeListOf<HTMLButtonElement>,
     ).find((b) => b.textContent!.includes('with no clashes'))!;
     expect(bulk.textContent).toContain('Approve 1 with no clashes');
 
@@ -410,7 +420,7 @@ describe('TimeOffManagementComponent', () => {
 
     it('should bulk-approve only the requests they decide', () => {
       const bulk = Array.from(
-        fixture.nativeElement.querySelectorAll('.tabs button') as NodeListOf<HTMLButtonElement>,
+        fixture.nativeElement.querySelectorAll('.tabs-bar button') as NodeListOf<HTMLButtonElement>,
       ).find((b) => b.textContent!.includes('with no clashes'))!;
       expect(bulk.textContent).toContain('Approve 1 with no clashes');
 
