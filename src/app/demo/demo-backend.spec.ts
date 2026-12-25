@@ -835,6 +835,15 @@ describe('DemoBackend', () => {
       }
     };
 
+    // The demo data books leave relative to today, so late in December employee 2's trip runs into
+    // 2027 and would count against the balances below.
+    beforeEach(async () => {
+      const seeded = await request(http.get<TimeOffRequest[]>('/time-off-requests'));
+      for (const { id } of seeded.filter((r) => r.employeeId === 2)) {
+        await request(http.delete(`/time-off-requests/${id}`));
+      }
+    });
+
     it('should give a full allowance per tracked leave type', async () => {
       expect((await balancesOf(2)).map((b) => `${b.type} ${b.remaining}/${b.entitlement}`))
         .toEqual(['Vacation 25/25', 'Sick Leave 10/10', 'Other 3/3']);
