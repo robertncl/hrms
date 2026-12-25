@@ -20,14 +20,14 @@ export const DEMO_ACCOUNTS: BuiltInDemoAccount[] = [
         role: 'Team Lead',
         employeeId: 1,
         password: DEMO_PASSWORD,
-        summary: 'For her own team: approves time off, edits roles, assigns training, writes reviews, sees pay and proposes raises. Also runs hiring.',
+        summary: 'For her own team: time off, roles, training, reviews and raises. Also runs hiring.',
     },
     {
         name: 'Priya Shah',
         email: 'recruiter@acme.com',
         role: 'Recruiter',
         password: DEMO_PASSWORD,
-        summary: 'Runs the hiring board, adds new hires to People and runs onboarding and offboarding.',
+        summary: 'Runs the hiring board, adds new hires, and runs onboarding and offboarding.',
     },
     {
         name: 'Jordan Ellis',
@@ -42,7 +42,7 @@ export const DEMO_ACCOUNTS: BuiltInDemoAccount[] = [
         role: 'Employee',
         employeeId: 15,
         password: DEMO_PASSWORD,
-        summary: 'Self-service: books her own time off, works through her own training, sets her goals, writes her self review and sees her own pay.',
+        summary: 'Self-service: her own time off, training, goals, self review and pay.',
     },
 ];
 

@@ -1,21 +1,22 @@
 import { Component, ElementRef, EnvironmentInjector, computed, inject, signal, viewChild } from '@angular/core';
-import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
+import { Router, RouterLink, RouterOutlet } from '@angular/router';
 import { environment } from 'src/environments/environment';
 import { loadDemoBackend } from '../demo/demo-interceptor';
-import { filter, map } from 'rxjs';
-import { toSignal } from '@angular/core/rxjs-interop';
 import { AuthService } from '../services/auth.service';
 import { HomeDataService } from '../services/home-data.service';
 import { NotificationService } from '../services/notification.service';
 import { PermissionsService } from '../services/permissions.service';
 import { Permissions } from '../infrastructure/types/permissions';
 import { FooterComponent } from '../shared/components/footer.component';
-import { IconComponent } from '../shared/components/icon.component';
+import { IconComponent, IconName } from '../shared/components/icon.component';
 import { NotificationsPanelComponent } from '../shared/components/notifications-panel.component';
+import { PeopleSectionsComponent } from '../shared/components/people-sections.component';
 import { WordmarkComponent } from '../shared/components/wordmark.component';
+import { currentPath, isUnder } from '../shared/functions/current-path';
 
 type NavItem = {
   label: string;
+  icon: IconName;
   link: string;
   /** URL prefixes that count as this destination (People also owns Projects). */
   match: string[];
@@ -24,20 +25,22 @@ type NavItem = {
 
 /**
  * The ACME app bar holds at most five destinations, so Projects lives under
- * People (a tab on both pages) rather than in the bar.
+ * People, in the second bar its pages share, rather than in this one.
  */
 const NAV_ITEMS: NavItem[] = [
-  { label: 'Home', link: '/dashboard', match: ['/dashboard'] },
-  { label: 'People', link: '/employees', match: ['/employees', '/work/projects', '/compensation', '/performance', '/journeys', '/documents', '/surveys', '/benefits', '/audit'] },
-  { label: 'Time off', link: '/work/time-off', match: ['/work/time-off'] },
-  { label: 'Hiring', link: '/recruitment', match: ['/recruitment'], permission: 'ManageHiring' },
-  { label: 'Learning', link: '/learning', match: ['/learning'] },
+  { label: 'Home', icon: 'home', link: '/dashboard', match: ['/dashboard'] },
+  { label: 'People', icon: 'users', link: '/employees', match: ['/employees', '/work/projects', '/compensation', '/performance', '/journeys', '/documents', '/surveys', '/benefits', '/audit'] },
+  { label: 'Time off', icon: 'calendar', link: '/work/time-off', match: ['/work/time-off'] },
+  { label: 'Hiring', icon: 'briefcase', link: '/recruitment', match: ['/recruitment'], permission: 'ManageHiring' },
+  { label: 'Learning', icon: 'book', link: '/learning', match: ['/learning'] },
 ];
 
 /**
  * Layout for signed-in pages: the ACME top bar (wordmark, up to five
  * destinations, then search, notifications and the signed-in user pushed
- * right), the page in a centred 1200px container, and the footer.
+ * right), People's own section bar on the pages it owns, the page in a
+ * centred 1200px container, and the footer. On phones the destinations move
+ * to a tab bar at the bottom edge.
  *
  * The bar is full-width, opaque and sits at zero elevation, separated from
  * the page only by its bottom hairline. The current destination is ink text
@@ -72,13 +75,6 @@ const NAV_ITEMS: NavItem[] = [
           <kbd aria-hidden="true">{{ shortcutHint }}</kbd>
         </form>
 
-        @if (isDemo) {
-          <button class="btn btn-icon" type="button" (click)="resetDemo()" title="Reset demo data">
-            <app-icon name="refresh" [size]="16" />
-            <span class="visually-hidden">Reset demo data</span>
-          </button>
-        }
-
         <button class="btn btn-icon bell" type="button" (click)="notificationsOpen.set(true)">
           <app-icon name="bell" [size]="18" />
           @if (unreadCount()) {
@@ -102,19 +98,37 @@ const NAV_ITEMS: NavItem[] = [
         }
       </div>
     </header>
+    @if (inPeople()) {
+      <app-people-sections />
+    }
 
     <div class="main">
       <main id="main" class="content" tabindex="-1">
         <router-outlet />
       </main>
-      <app-footer />
+      <app-footer>
+        @if (isDemo) {
+          <button class="reset" type="button" (click)="resetDemo()">Reset demo data</button>
+        }
+      </app-footer>
     </div>
+
+    <nav class="acme-tabbar tabbar" aria-label="Main">
+      @for (item of navItems(); track item.link) {
+        <a class="acme-tabbar__item" [routerLink]="item.link" [attr.aria-current]="isCurrent(item) ? 'page' : null">
+          <app-icon [name]="item.icon" [size]="24" />
+          <span>{{ item.label }}</span>
+        </a>
+      }
+    </nav>
 
     @if (notificationsOpen()) {
       <app-notifications-panel (dismiss)="notificationsOpen.set(false)" />
     }
   `,
   styles: `
+    :host { display: block; }
+
     .skip-link {
       position: absolute;
       left: var(--acme-space-4);
@@ -133,7 +147,21 @@ const NAV_ITEMS: NavItem[] = [
       top: 0;
       z-index: 20;
       min-block-size: var(--app-topbar-h);
+      /* The bar runs edge to edge; what's in it lines up with the page. */
+      padding-inline: max(var(--acme-gutter), (100% - var(--app-content-max)) / 2);
     }
+
+    .tabbar { z-index: 20; }
+
+    .reset {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+    }
+    .reset:hover { color: var(--acme-color-link); text-decoration: underline; }
 
     .brand { display: inline-flex; text-decoration: none; }
 
@@ -145,8 +173,8 @@ const NAV_ITEMS: NavItem[] = [
     }
 
     .top-search {
-      flex: 0 1 15rem;
-      min-height: 2.25rem;
+      flex: 0 1 13rem;
+      min-height: var(--app-control-h-sm);
     }
     .top-search kbd {
       font: 500 11px var(--acme-font-mono);
@@ -156,8 +184,9 @@ const NAV_ITEMS: NavItem[] = [
     .bell { position: relative; }
     .dot {
       position: absolute;
-      top: 5px;
-      right: 6px;
+      /* From the centre: the button is larger on touch screens. */
+      top: calc(50% - 13px);
+      right: calc(50% - 12px);
       width: 8px;
       height: 8px;
       border-radius: var(--acme-radius-full);
@@ -181,7 +210,7 @@ const NAV_ITEMS: NavItem[] = [
       flex: none;
       border-radius: var(--acme-radius-full);
       background: var(--acme-color-surface-hover);
-      color: var(--acme-gray-700);
+      color: var(--acme-color-text-muted);
       font: 600 12px var(--acme-font-sans);
     }
     .who { display: grid; min-width: 0; line-height: 1.25; }
@@ -192,23 +221,23 @@ const NAV_ITEMS: NavItem[] = [
     .content { flex: 1; }
     .content:focus { outline: none; }
 
-    @media (max-width: 1180px) {
+    @media (max-width: 1100px) {
       .who { display: none; }
     }
 
-    /* Narrow screens: the destinations drop to their own scrolling row and
-       the search moves to the People page's own filter. */
+    /* Tablets: the destinations drop to their own row and the search moves
+       to the People page's own filter. Phones use the tab bar instead. */
     @media (max-width: 860px) {
-      .topbar { flex-wrap: wrap; row-gap: 0; padding-block-end: 0; }
+      .top-search { display: none; }
+    }
+    @media (min-width: 640px) and (max-width: 860px) {
+      .topbar { flex-wrap: wrap; row-gap: 0; padding-block: var(--acme-space-2) 0; }
       .acme-topbar__nav {
         order: 3;
         flex: 1 0 100%;
-        margin-inline: calc(-1 * var(--acme-space-5));
-        padding: var(--acme-space-1) var(--acme-space-5) var(--acme-space-2);
-        overflow-x: auto;
-        scrollbar-width: none;
+        margin-inline-start: calc(-1 * var(--acme-space-3));
+        padding-block: var(--acme-space-1) var(--acme-space-2);
       }
-      .top-search { display: none; }
     }
   `,
   // Default change detection on purpose: routed pages render inside this
@@ -219,6 +248,7 @@ const NAV_ITEMS: NavItem[] = [
     RouterLink,
     FooterComponent,
     IconComponent,
+    PeopleSectionsComponent,
     WordmarkComponent,
     NotificationsPanelComponent,
   ],
@@ -238,13 +268,9 @@ export class ShellComponent {
     NAV_ITEMS.filter((item) => !item.permission || (item.permission === 'ManageHiring' && this.canHire())),
   );
 
-  private readonly url = toSignal(
-    this.router.events.pipe(
-      filter((event): event is NavigationEnd => event instanceof NavigationEnd),
-      map((event) => event.urlAfterRedirects),
-    ),
-    { initialValue: this.router.url },
-  );
+  private readonly path = currentPath();
+  /** People's pages carry its section bar under the app bar. */
+  inPeople = computed(() => this.isCurrent(NAV_ITEMS[1]));
 
   user = this.authService.currentUser;
   notificationsOpen = signal(false);
@@ -281,8 +307,7 @@ export class ShellComponent {
   }
 
   isCurrent(item: NavItem): boolean {
-    const path = this.url().split(/[?#]/)[0];
-    return item.match.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
+    return item.match.some((prefix) => isUnder(this.path(), prefix));
   }
 
   runSearch(event: Event) {

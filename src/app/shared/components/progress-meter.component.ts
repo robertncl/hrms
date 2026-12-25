@@ -22,7 +22,7 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
       flex: 1;
       height: 8px;
       border-radius: var(--acme-radius-full);
-      background: var(--acme-color-surface);
+      background: var(--acme-color-surface-hover);
       overflow: hidden;
     }
     .fill {

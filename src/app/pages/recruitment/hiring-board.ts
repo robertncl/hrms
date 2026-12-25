@@ -22,7 +22,7 @@ export type BoardCard = {
   note: string;
   /** True when the note reports something overdue. */
   late: boolean;
-  /** Compact time in pipeline, e.g. "4d". */
+  /** Time in the pipeline, e.g. "Applied 4 days ago". */
   age: string;
 };
 
@@ -35,7 +35,7 @@ export type BoardColumn = {
 function age(candidate: Candidate, today: Date): string {
   if (!candidate.appliedAt) return '';
   const days = Math.max(0, Math.round((midnight(today).getTime() - parseDay(candidate.appliedAt)) / DAY_MS));
-  return `${days}d`;
+  return days === 0 ? 'Applied today' : `Applied ${days} ${days === 1 ? 'day' : 'days'} ago`;
 }
 
 /** What an offer is waiting for, and on whom. */
@@ -46,18 +46,18 @@ function offerNote(candidate: Candidate, today: Date): { note: string; late: boo
     case 'Awaiting approval':
       return { note: 'Waiting on HR approval', late: false };
     case 'Approved':
-      return { note: 'Approved · send offer', late: false };
+      return { note: 'Approved, send offer', late: false };
     case 'Sent': {
       const days = candidate.offerExpiresAt ? daysUntil(candidate.offerExpiresAt, toIsoDate(today)) : undefined;
       if (days === undefined) return { note: 'Waiting on their answer', late: false };
-      return { note: days === 0 ? 'Answer due today' : `Answer due in ${days}d`, late: false };
+      return { note: days === 0 ? 'Answer due today' : `Answer due in ${days} ${days === 1 ? 'day' : 'days'}`, late: false };
     }
     case 'Expired':
       return { note: 'Offer expired', late: true };
     case 'Declined':
       return { note: 'Offer declined', late: false };
     default:
-      return { note: candidate.rating ? `Rated ${candidate.rating} · write offer` : 'Write offer', late: false };
+      return { note: candidate.rating ? `Rated ${candidate.rating} of 5, write offer` : 'Write offer', late: false };
   }
 }
 
@@ -96,7 +96,7 @@ function note(
 
     case 'Onboarding':
       return checksDone(candidate, candidate.employmentType)
-        ? { note: 'Checks done · add to People', late: false }
+        ? { note: 'Checks done, add to People', late: false }
         : { note: `${Object.keys(candidate.checks ?? {}).length} of ${preStartChecks(candidate.employmentType).length} checks done`, late: false };
 
     default:
@@ -123,7 +123,7 @@ export function buildBoard(
         return {
           candidate,
           name: `${candidate.firstName} ${candidate.lastName}`,
-          role: candidate.jobTitle ?? `${candidate.position} · ${String(candidate.level).toLowerCase()}`,
+          role: candidate.jobTitle ?? `${candidate.position}, ${String(candidate.level).toLowerCase()}`,
           contract: candidate.employmentType === 'Contract',
           note: text,
           late,

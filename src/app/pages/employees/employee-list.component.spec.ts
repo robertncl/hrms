@@ -3,7 +3,6 @@ import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { IMAGE_LOADER } from '@angular/common';
 import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
-import { ConfirmationDialogComponent } from 'src/app/shared/components/confirmation-dialog.component';
 import { EmployeeListComponent } from './employee-list.component';
 import { EmployeeService } from 'src/app/services/employee.service';
 import { ProjectService } from 'src/app/services/project.service';
@@ -105,27 +104,6 @@ describe('EmployeeListComponent', () => {
     expect(rows.length).toBe(mockEmployees.length);
   });
 
-  it('should not show the confirmation dialog initially', () => {
-    expect(component.isConfirmationOpen).toBeFalse();
-    expect(component.confirmDialog).toBeNull();
-  });
-
-  it('should invoke showConfirmationDialog when the remove button is clicked', () => {
-    spyOn(component, 'showConfirmationDialog');
-    const removeButton: HTMLButtonElement =
-      fixture.debugElement.nativeElement.querySelector('tbody td.actions button');
-    removeButton.click();
-
-    expect(component.showConfirmationDialog).toHaveBeenCalled();
-  });
-
-  it('should call showConfirmationDialog directly and set isConfirmationOpen', async () => {
-    await component.showConfirmationDialog();
-
-    expect(component.isConfirmationOpen).toBeTrue();
-    expect(component.confirmDialog).toBeTruthy();
-  });
-
   const rowNames = () =>
     Array.from(fixture.debugElement.nativeElement.querySelectorAll('tbody tr .person a') as NodeListOf<HTMLElement>)
       .map((a) => a.textContent!.trim());
@@ -175,9 +153,9 @@ describe('EmployeeListComponent', () => {
     const cell = (row: number, label: string) =>
       (el().querySelectorAll('tbody tr')[row].querySelector(`td[data-label="${label}"]`) as HTMLElement).textContent!.trim();
 
-    expect(cell(0, 'Role')).toBe('Staff Engineer');
+    expect(cell(0, 'Job title')).toBe('Staff Engineer');
     expect(cell(0, 'Department')).toBe('Engineering');
-    expect(cell(1, 'Role')).toBe('Designer');
+    expect(cell(1, 'Job title')).toBe('Designer');
   });
 
   it('should take the initial position filter from the route', () => {
@@ -190,9 +168,9 @@ describe('EmployeeListComponent', () => {
     const badges = Array.from(
       fixture.debugElement.nativeElement.querySelectorAll('tbody .status-badge') as NodeListOf<HTMLElement>,
     );
-    expect(badges.map((s) => s.textContent!.trim())).toEqual(['In today', 'Vacation until 31 Dec']);
-    // Away takes the info set and its glyph; "In today" stays neutral.
-    expect(badges[0].classList).not.toContain('badge-info');
+    expect(badges.map((s) => s.textContent!.trim())).toEqual(['Available', 'Vacation until 31 Dec']);
+    // Away takes the info set and its glyph; "Available" stays plain text.
+    expect(badges[0].classList).not.toContain('badge');
     expect(badges[1].classList).toContain('badge-info');
     expect(badges[1].querySelector('app-status-icon svg')).not.toBeNull();
   });
@@ -219,43 +197,13 @@ describe('EmployeeListComponent', () => {
     expect(rowNames()).toEqual(['Jane Smith']);
   });
 
-  it('should delete the employee and reload the list once confirmed', async () => {
-    mockEmployeeService.getEmployees.calls.reset();
-    await component.showConfirmationDialog(mockEmployees[0]);
-    expect(component.confirmDialog).toBe(ConfirmationDialogComponent);
-
-    (component.confirmInputs['onConfirm'] as () => void)();
-
-    expect(mockEmployeeService.deleteEmployee).toHaveBeenCalledWith(1);
-    expect(mockEmployeeService.getEmployees).toHaveBeenCalledTimes(1);
-  });
-
-  it('should remove the dialog when it closes', async () => {
-    await component.showConfirmationDialog(mockEmployees[0]);
-    (component.confirmInputs['onClose'] as () => void)();
-
-    expect(component.isConfirmationOpen).toBeFalse();
-    expect(component.confirmDialog).toBeNull();
-  });
-
-  it('should render the confirmation dialog without a manual change detection pass', async () => {
-    fixture.autoDetectChanges();
-    await component.showConfirmationDialog(mockEmployees[0]);
-    await fixture.whenStable();
-
-    const dialog: HTMLDialogElement = fixture.nativeElement.querySelector('app-confirmation-dialog dialog');
-    expect(dialog).toBeTruthy();
-    expect(dialog.textContent).toContain('Remove John Doe?');
-    expect(dialog.textContent).toContain("You can't undo it");
-  });
-
   describe('by role', () => {
-    const rowControls = () => Array.from(el().querySelectorAll('tbody tr:first-child td.actions .visually-hidden'))
-      .map((label) => label.textContent!.split(' ')[0]);
+    const rowControls = () => Array.from(el().querySelectorAll('tbody tr:first-child td.actions :is(a, button)'))
+      .map((control) => control.textContent!.trim().split(/\s+/)[0]);
 
-    it('should give HR every control', () => {
+    it('should let HR add and edit people; removing someone is done on their profile', () => {
       expect(el().textContent).toContain('Add person');
-      expect(rowControls()).toEqual(['Edit', 'Remove']);
+      expect(rowControls()).toEqual(['Edit']);
     });
 
     it('should let a team lead edit their own reports, but not add or remove people', () => {

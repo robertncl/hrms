@@ -104,7 +104,7 @@ import { StaffedProject, projectStaffing } from './project-staffing';
     }
     .hero-body {
       position: absolute;
-      inset-inline: var(--acme-space-12);
+      inset-inline: max(var(--acme-gutter), (100% - var(--app-content-max)) / 2);
       bottom: var(--acme-space-6);
       z-index: 1;
       max-width: 60ch;
@@ -123,7 +123,7 @@ import { StaffedProject, projectStaffing } from './project-staffing';
     .crumbs a { color: inherit; text-decoration: none; }
     .crumbs a:hover { text-decoration: underline; }
 
-    .hero-under { padding: var(--acme-space-8) var(--acme-space-12); }
+    .hero-under { padding: var(--acme-space-8) max(var(--acme-gutter), (100% - var(--app-content-max)) / 2); }
 
     .member { grid-template-columns: 32px minmax(0, 1fr) 140px 180px; }
     .member a { color: var(--acme-color-text); font-weight: 600; text-decoration: none; }
@@ -144,9 +144,8 @@ import { StaffedProject, projectStaffing } from './project-staffing';
     }
 
     @media (max-width: 860px) {
-      .hero { height: 200px; }
-      .hero-body { inset-inline: var(--acme-space-5); }
-      .hero-under { padding: var(--acme-space-6) var(--acme-space-5); }
+      .hero { height: 248px; }
+      .hero-under { padding-block: var(--acme-space-6); }
     }
   `,
   standalone: true,

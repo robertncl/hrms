@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { signal } from '@angular/core';
 import { TimeOffManagementComponent } from './time-off-management.component';
-import { TimeOffManagementService } from 'src/app/services/time-off-management.service';
+import { TimeOffChange, TimeOffManagementService } from 'src/app/services/time-off-management.service';
 import { TimeOffRequest } from 'src/app/infrastructure/types/time-off-request.type';
 import { provideRouter } from '@angular/router';
 import { of } from 'rxjs';
@@ -53,6 +53,8 @@ describe('TimeOffManagementComponent', () => {
     createRequest: jasmine.Spy;
     refresh: jasmine.Spy;
     error: ReturnType<typeof signal<string>>;
+    changes: ReturnType<typeof signal<TimeOffChange[]>>;
+    beginChange: jasmine.Spy;
   };
 
   const person = (id: number, firstName: string, position: Employee['position'], managerId?: number): Employee => ({
@@ -81,6 +83,8 @@ describe('TimeOffManagementComponent', () => {
       createRequest: jasmine.createSpy('createRequest'),
       refresh: jasmine.createSpy('refresh'),
       error: signal(''),
+      changes: signal<TimeOffChange[]>([]),
+      beginChange: jasmine.createSpy('beginChange'),
     };
     getBalances = jasmine.createSpy('getBalances').and.returnValue(of(balances));
 
@@ -124,12 +128,15 @@ describe('TimeOffManagementComponent', () => {
     ).map((t) => t.textContent!.replace(/\s+/g, ' ').trim());
   }
 
+  /** The label on screen; the rest of the name, for screen readers, says whose request it is. */
+  const label = (button: HTMLButtonElement) => button.textContent!.split(':')[0].trim();
+
   function buttonsIn(row: HTMLElement): string[] {
-    return Array.from(row.querySelectorAll('button')).map((b) => b.textContent!.trim());
+    return Array.from(row.querySelectorAll('button')).map(label);
   }
 
   it('should count requests per status across the tabs', () => {
-    expect(tabLabels()).toEqual(['Waiting · 1', 'Approved · 1', 'Declined · 0']);
+    expect(tabLabels()).toEqual(['Waiting 1', 'Approved 1', 'Declined 0']);
   });
 
   it('should open on the waiting tab', () => {
@@ -156,7 +163,7 @@ describe('TimeOffManagementComponent', () => {
 
   it('should call approveRequest when Approve is clicked', () => {
     const approve = Array.from(rows()[0].querySelectorAll('button'))
-      .find((b) => b.textContent!.trim() === 'Approve')!;
+      .find((b) => label(b) === 'Approve')!;
     approve.click();
 
     expect(mockTimeOffsService.approveRequest).toHaveBeenCalledWith(mockRequests[0]);
@@ -164,19 +171,27 @@ describe('TimeOffManagementComponent', () => {
 
   it('should call rejectRequest when Decline is clicked', () => {
     const decline = Array.from(rows()[0].querySelectorAll('button'))
-      .find((b) => b.textContent!.trim() === 'Decline')!;
+      .find((b) => label(b) === 'Decline')!;
     decline.click();
 
     expect(mockTimeOffsService.rejectRequest).toHaveBeenCalledWith(mockRequests[0]);
   });
 
-  it('should call deleteRequest when Delete is clicked on a resolved request', () => {
+  it('should call deleteRequest once deleting a decided request is confirmed', () => {
     component.status.set('Approved');
     fixture.detectChanges();
 
     const remove = Array.from(rows()[0].querySelectorAll('button'))
-      .find((b) => b.textContent!.trim() === 'Delete')!;
+      .find((b) => label(b) === 'Delete')!;
+    expect(remove.textContent!.trim()).toBe('Delete: Employee #11, 1–2 Feb');
     remove.click();
+    fixture.detectChanges();
+
+    // It can't be undone, so it asks first.
+    expect(mockTimeOffsService.deleteRequest).not.toHaveBeenCalled();
+    const dialog = fixture.nativeElement.querySelector('app-confirmation-dialog dialog') as HTMLElement;
+    expect(dialog.textContent).toContain('Delete this request?');
+    Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent!.trim() === 'Delete request')!.click();
 
     expect(mockTimeOffsService.deleteRequest).toHaveBeenCalledWith(mockRequests[1]);
   });
@@ -242,15 +257,12 @@ describe('TimeOffManagementComponent', () => {
   });
 
   describe('self-service', () => {
-    const buttonLabels = (row: HTMLElement) =>
-      Array.from(row.querySelectorAll('button')).map((b) => b.textContent!.trim());
-
     it("should show an employee only their own requests, with Withdraw instead of Approve", () => {
       render('Employee', 10);
 
-      expect(tabLabels()).toEqual(['Waiting · 1', 'Approved · 0', 'Declined · 0']);
+      expect(tabLabels()).toEqual(['Waiting 1', 'Approved 0', 'Declined 0']);
       expect(rows().length).toBe(1);
-      expect(buttonLabels(rows()[0])).toEqual(['Withdraw']);
+      expect(buttonsIn(rows()[0])).toEqual(['Withdraw']);
       expect(fixture.nativeElement.textContent).not.toContain('with no clashes');
       expect(fixture.nativeElement.textContent).toContain('Your request is waiting for approval.');
       expect(fixture.nativeElement.textContent).toContain('Waiting for approval');
@@ -305,6 +317,19 @@ describe('TimeOffManagementComponent', () => {
     expect(rows()[0].textContent).toContain('2 days');
   });
 
+  it('should confirm what went through', () => {
+    const saved = () => (fixture.nativeElement.querySelector('.acme-alert--success') as HTMLElement | null)?.textContent;
+    expect(saved()).toBeUndefined();
+
+    mockTimeOffsService.changes.set([{ kind: 'approved', request: mockRequests[0] }]);
+    fixture.detectChanges();
+    expect(saved()).toContain('Approved Ada Lovelace, 1–5 Jan.');
+
+    mockTimeOffsService.changes.set([0, 1].map((i) => ({ kind: 'approved' as const, request: mockRequests[i] })));
+    fixture.detectChanges();
+    expect(saved()).toContain('Approved 2 requests.');
+  });
+
   it('should show why the API refused an action', () => {
     mockTimeOffsService.error.set('Ada has only 1 day of vacation left.');
     fixture.detectChanges();
@@ -356,8 +381,8 @@ describe('TimeOffManagementComponent', () => {
       fixture.detectChanges();
 
       const preview = fixture.nativeElement.querySelector('.leave-preview') as HTMLElement;
-      expect(preview.textContent!.replace(/\s+/g, ' ').trim()).toBe('Uses 2 working days. 21 of 25 left afterwards.');
-      expect(preview.classList).not.toContain('is-problem');
+      expect(preview.textContent!.replace(/\s+/g, ' ').trim()).toBe('Uses 2 working days 21 of 25 left afterwards.');
+      expect(preview.querySelector('.acme-alert--info')).not.toBeNull();
     });
 
     it('should say when a type of leave has no yearly limit', () => {
@@ -376,7 +401,7 @@ describe('TimeOffManagementComponent', () => {
 
       const preview = fixture.nativeElement.querySelector('.leave-preview') as HTMLElement;
       expect(preview.textContent).toContain('This needs 4 days of personal leave in 2026, and only 3 of 3 are left.');
-      expect(preview.classList).toContain('is-problem');
+      expect(preview.querySelector('.acme-alert--warning')).not.toBeNull();
       expect((fixture.nativeElement.querySelector('dialog button[type="submit"]') as HTMLButtonElement).disabled).toBeTrue();
 
       component.submitNewRequest();
@@ -407,7 +432,7 @@ describe('TimeOffManagementComponent', () => {
     });
 
     it("should list their reports' requests and their own, but nobody else's", () => {
-      expect(tabLabels()).toEqual(['Waiting · 2', 'Approved · 0', 'Declined · 0']);
+      expect(tabLabels()).toEqual(['Waiting 2', 'Approved 0', 'Declined 0']);
       expect(rows().map((row) => row.querySelector('a')!.textContent!.trim()))
         .toEqual(['Ada Lovelace', 'Olivia Lovelace']);
     });

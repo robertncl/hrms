@@ -14,7 +14,6 @@ import { DocumentService, saveFile } from 'src/app/services/document.service';
 import { EmployeeService } from 'src/app/services/employee.service';
 import { PermissionsService } from 'src/app/services/permissions.service';
 import { AccessScope } from 'src/app/services/access-scope.service';
-import { PeopleSectionsComponent } from 'src/app/shared/components/people-sections.component';
 import { enableLightDismissFallback } from 'src/app/shared/functions/light-dismiss';
 import { toIsoDate } from 'src/app/shared/functions/dates';
 import { daysToExpiry, documentProblem, extensionOf, formatBytes, hasAcknowledged, safeFileName } from 'src/app/shared/functions/documents';
@@ -34,7 +33,6 @@ const ACCEPT = Object.entries(DOCUMENT_TYPES).flatMap(([type, exts]) => [type, .
   selector: 'app-documents',
   template: `
     <div class="page">
-      <app-people-sections />
       <div class="page-header">
         <div>
           <h1>Documents</h1>
@@ -196,7 +194,6 @@ const ACCEPT = Object.entries(DOCUMENT_TYPES).flatMap(([type, exts]) => [type, .
     .check { display: flex; align-items: center; gap: var(--acme-space-2); }
     .problem { margin: 0; font-size: var(--acme-text-sm); color: var(--acme-color-danger); }
   `,
-  imports: [PeopleSectionsComponent],
 })
 export class DocumentsComponent {
   /** `?employeeId=` from a profile: HR opens straight onto that person. */

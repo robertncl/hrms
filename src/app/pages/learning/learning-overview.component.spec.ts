@@ -22,14 +22,14 @@ describe('LearningOverviewComponent', () => {
   it('should show the learning figures', async () => {
     await render();
     const stats = Array.from(el().querySelectorAll('.stat')).map((stat) => [
-      stat.querySelector('.stat-label')!.textContent!.trim(),
+      stat.querySelector('dt')!.textContent!.trim(),
       stat.querySelector('.stat-value')!.textContent!.trim(),
     ]);
     expect(stats).toEqual([
-      ['Active assignments', '3'],
-      ['Completion rate', '25%'],
       ['Overdue', '1'],
+      ['Active assignments', '3'],
       ['Mandatory training', '33%'],
+      ['All training', '25%'],
     ]);
   });
 
@@ -47,12 +47,15 @@ describe('LearningOverviewComponent', () => {
     const values = Array.from(el().querySelectorAll('app-bar-list .value')).map((v) => v.textContent!.trim());
     expect(labels).toEqual(['Security Basics', 'Angular Workshop']);
     expect(values).toEqual(['33%', '0%']);
+    // The colour alone doesn't carry it: the sentence says what the marked bar means.
+    expect(Array.from(el().querySelectorAll('app-bar-list .is-highlight .label')).map((l) => l.textContent!.trim())).toEqual(['Security Basics']);
+    expect(el().querySelector('.takeaway')!.textContent).toContain('Security Basics is the mandatory course furthest behind.');
   });
 
-  it('should list every course in the catalog with its enrollment count', async () => {
+  it('should list every course in the catalog with how many have finished it', async () => {
     await render();
     expect(courseTitles()).toEqual(['Security Basics', 'Angular Workshop', 'Leading Teams']);
-    expect(el().querySelector('.course')!.textContent).toContain('3 enrolled');
+    expect(el().querySelector('.course')!.textContent).toContain('1 of 3 complete');
     expect(el().querySelector('.course .badge')!.textContent).toContain('Mandatory');
   });
 
@@ -75,13 +78,13 @@ describe('LearningOverviewComponent', () => {
     expect(courseTitles()).toEqual(['Security Basics']);
   });
 
-  it('should only offer "New course" to people who can manage courses', async () => {
+  it('should only offer "Create course" to people who can manage courses', async () => {
     await render(true);
-    expect(el().textContent).toContain('New course');
+    expect(el().textContent).toContain('Create course');
     TestBed.resetTestingModule();
 
     await render(false);
-    expect(el().textContent).not.toContain('New course');
+    expect(el().textContent).not.toContain('Create course');
   });
 
   describe('for a learner', () => {

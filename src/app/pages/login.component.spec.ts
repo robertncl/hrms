@@ -126,7 +126,7 @@ describe('LoginComponent', () => {
     const accounts = Array.from(fixture.nativeElement.querySelectorAll('.demo button.use') as NodeListOf<HTMLButtonElement>);
     expect(accounts.map((b) => b.querySelector('.email')!.textContent!.trim())).toEqual(DEMO_ACCOUNTS.map((a) => a.email));
     expect(accounts.map((b) => b.querySelector('.role')!.textContent!.replace(/\s+/g, ' ').trim())).toEqual(
-      DEMO_ACCOUNTS.map((a) => `${a.role} · ${a.name}`),
+      DEMO_ACCOUNTS.map((a) => a.role),
     );
     expect(accounts[4].querySelector('.summary')!.textContent).toContain('her own time off');
   });

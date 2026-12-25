@@ -1,8 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { IMAGE_LOADER } from '@angular/common';
-import { provideRouter } from '@angular/router';
-import { Subject, of } from 'rxjs';
+import { Router, provideRouter } from '@angular/router';
+import { Subject, of, throwError } from 'rxjs';
 import { EmployeeDetailsComponent } from './employee-details.component';
 import { ProjectService } from 'src/app/services/project.service';
 import { EmployeeService } from 'src/app/services/employee.service';
@@ -26,6 +26,9 @@ import { CompensationService } from 'src/app/services/compensation.service';
 import { JourneyService } from 'src/app/services/journey.service';
 import { DocumentService } from 'src/app/services/document.service';
 import { DocumentRecord } from 'src/app/infrastructure/types/document';
+import { PerformanceService } from 'src/app/services/performance.service';
+import { Goal } from 'src/app/infrastructure/types/performance';
+import { ConfirmationDialogComponent } from 'src/app/shared/components/confirmation-dialog.component';
 import { SalaryChange, StockGrant } from 'src/app/infrastructure/types/compensation';
 
 describe('EmployeeDetailsComponent', () => {
@@ -54,6 +57,14 @@ describe('EmployeeDetailsComponent', () => {
     { employeeId: 1, year: 2026, type: 'Sick Leave', entitlement: 10, taken: 0, pending: 0, remaining: 10 },
     { employeeId: 1, year: 2026, type: 'Other', entitlement: 3, taken: 3, pending: 0, remaining: 0 },
   ];
+  const goal = (id: number, title: string, status: Goal['status'], dueDate: string) =>
+    ({ id, employeeId: 1, title, status, dueDate, progress: 40 }) as Goal;
+  const getGoals = jasmine.createSpy('getGoals').and.returnValue(of([
+    goal(1, 'Ship the importer', 'At risk', '2099-06-30'),
+    goal(2, 'Mentor a new starter', 'On track', '2099-03-31'),
+  ]));
+  const deleteEmployee = jasmine.createSpy('deleteEmployee');
+  const approveRequest = jasmine.createSpy('approveRequest');
   const getBalances = jasmine.createSpy('getBalances').and.returnValue(of(balances));
   // John is paid in euros (Lisbon), below the €74,000–€100,000 band, with a raise waiting.
   const salaryChanges: SalaryChange[] = [
@@ -106,17 +117,23 @@ describe('EmployeeDetailsComponent', () => {
     mockEnrollmentService.getEnrollmentsByEmployee.calls.reset();
     mockEnrollmentService.getEnrollmentsByEmployee.and.returnValue(of(enrollments));
     getBalances.calls.reset();
+    getGoals.calls.reset();
+    deleteEmployee.calls.reset();
+    deleteEmployee.and.returnValue(of(undefined));
+    approveRequest.calls.reset();
+    approveRequest.and.returnValue(of(undefined));
 
     await TestBed.configureTestingModule({
       imports: [EmployeeDetailsComponent, NoopAnimationsModule],
       providers: [
         provideRouter([]),
         { provide: ProjectService, useValue: mockProjectService },
-        { provide: EmployeeService, useValue: { getEmployees: () => of([mockEmployee, manager, report]) } },
-        { provide: TimeOffRequestService, useValue: { getRequests: () => of(requests) } },
+        { provide: EmployeeService, useValue: { getEmployees: () => of([mockEmployee, manager, report]), deleteEmployee } },
+        { provide: TimeOffRequestService, useValue: { getRequests: () => of(requests), approveRequest } },
         { provide: AuthService, useValue: { currentUser } },
         { provide: EnrollmentService, useValue: mockEnrollmentService },
         { provide: LeaveBalanceService, useValue: { getBalances } },
+        { provide: PerformanceService, useValue: { getGoals } },
         { provide: CompensationService, useValue: compensation },
         { provide: DocumentService, useValue: { getDocuments: () => of([
           { id: 9, employeeId: 1, title: 'Passport', fileName: 'p.pdf', category: 'Identity', mimeType: 'application/pdf', size: 1, uploadedAt: '2026-01-01', uploadedBy: 'x', expiresAt: '2000-01-01' },
@@ -176,9 +193,8 @@ describe('EmployeeDetailsComponent', () => {
     expect(rows[0].textContent).toContain('Project A');
   });
 
-  it('should show the status as a labelled dot, not colour alone', () => {
-    const status = fixture.debugElement.nativeElement.querySelector('.status');
-    expect(status.textContent.trim()).toBe('In today');
+  it('should say in words whether they are in', () => {
+    expect(el().querySelector('.availability')!.textContent!.trim()).toBe('Available today.');
   });
 
   it("should list the employee's training, overdue first", async () => {
@@ -189,7 +205,7 @@ describe('EmployeeDetailsComponent', () => {
     const rows = Array.from(fixture.nativeElement.querySelectorAll('.learning-row') as NodeListOf<HTMLElement>);
     expect(rows.map((row) => row.querySelector('a')!.textContent!.trim())).toEqual(['Privacy', 'Security']);
     expect(rows[0].querySelector('.badge')!.textContent).toContain('Overdue');
-    expect(rows[1].textContent).toContain('Completed 10 Jan');
+    expect(rows[1].textContent).toContain('Finished 10 Jan');
 
     const card = fixture.nativeElement.querySelector('[aria-labelledby="learning-title"]');
     expect(card.textContent).toContain('1 of 2 complete');
@@ -199,7 +215,7 @@ describe('EmployeeDetailsComponent', () => {
     it('should show location, start date with tenure, and the reporting line', () => {
       expect(detail('Location')).toBe('Lisbon');
       expect(detail('Started')).toContain(formatLongDate('2023-03-01'));
-      expect(detail('Started')).toMatch(/· \d+ years?/);
+      expect(detail('Started')).toMatch(/\(\d+ years?/);
       expect(detail('Reports to')).toBe('Olivia Bennett');
       expect(el().querySelector('a[href="/employees/details/5"]')).not.toBeNull();
       expect(detail('Direct reports')).toBe('Ann Report');
@@ -258,47 +274,141 @@ describe('EmployeeDetailsComponent', () => {
     it('should let an approver decide a pending request from the profile', () => {
       requests = [pending];
       render('Team Lead', 5);
-      expect(el().querySelector('.callout')).not.toBeNull();
+      expect(el().querySelector('.pending')).not.toBeNull();
       expect(el().textContent).toContain('Waiting on you');
+    });
+
+    it('should confirm an approval, and clear the request', () => {
+      requests = [pending];
+      render('Team Lead', 5);
+      requests = [{ ...pending, status: 'Approved' }];
+      (el().querySelector('.pending .btn-primary') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(approveRequest).toHaveBeenCalledWith(9);
+      expect(el().querySelector('.pending')).toBeNull();
+      expect(el().querySelector('.acme-alert--success')!.textContent).toContain('Approved vacation for John Doe');
+    });
+
+    it('should say why an approval was refused, and keep the request', () => {
+      requests = [pending];
+      approveRequest.and.returnValue(throwError(() => ({ error: { message: 'Not enough leave left.' } })));
+      render('Team Lead', 5);
+      (el().querySelector('.pending .btn-primary') as HTMLButtonElement).click();
+      fixture.detectChanges();
+
+      expect(el().querySelector('[role="alert"]')!.textContent).toContain('Not enough leave left.');
+      expect((el().querySelector('.pending .btn-primary') as HTMLButtonElement).disabled).toBeFalse();
     });
 
     it("should show a person their own pending request as waiting, with nothing to decide", () => {
       requests = [pending];
       render('Employee', 1);
-      expect(el().querySelector('.callout')).toBeNull();
+      expect(el().querySelector('.pending')).toBeNull();
       expect(el().textContent).toContain('Waiting for approval');
+    });
+  });
+
+  describe('goals', () => {
+    const titles = () => Array.from(el().querySelectorAll('.goal-row strong')).map((t) => t.textContent!.trim());
+
+    it('should list them soonest due first, with a labelled status', () => {
+      expect(titles()).toEqual(['Mentor a new starter', 'Ship the importer']);
+      const badge = el().querySelectorAll('.goal-row .badge')[1];
+      expect(badge.textContent!.trim()).toBe('At risk');
+      expect(badge.querySelector('svg')).not.toBeNull();
+    });
+
+    it("should be there for the person and their lead, and not asked for otherwise", () => {
+      render('Employee', 1);
+      expect(titles().length).toBe(2);
+      render('Team Lead', 5);
+      expect(titles().length).toBe(2);
+
+      getGoals.calls.reset();
+      render('Employee', 7);
+      expect(getGoals).not.toHaveBeenCalled();
+      expect(el().querySelector('#goals-title')).toBeNull();
+    });
+  });
+
+  describe('removing someone', () => {
+    const button = () => Array.from(el().querySelectorAll('button')).find((b) => b.textContent!.includes('Remove person'));
+
+    it('should be offered to HR only', () => {
+      expect(button()).toBeDefined();
+      render('Team Lead', 5);
+      expect(button()).toBeUndefined();
+    });
+
+    it('should ask first, then remove them and go back to People', async () => {
+      const navigate = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+      await component.confirmRemoval();
+      expect(component.confirmDialog).toBe(ConfirmationDialogComponent);
+      expect(component.confirmInputs['title']).toBe('Remove John Doe?');
+      expect(deleteEmployee).not.toHaveBeenCalled();
+
+      (component.confirmInputs['onConfirm'] as () => void)();
+      expect(deleteEmployee).toHaveBeenCalledWith(1);
+      expect(navigate).toHaveBeenCalledWith(['/employees/list']);
+    });
+
+    it('should drop the dialog when it closes', async () => {
+      await component.confirmRemoval();
+      (component.confirmInputs['onClose'] as () => void)();
+      expect(component.confirmDialog).toBeNull();
+      expect(deleteEmployee).not.toHaveBeenCalled();
+    });
+
+    it('should render the dialog without a manual change detection pass', async () => {
+      fixture.autoDetectChanges();
+      await component.confirmRemoval();
+      await fixture.whenStable();
+      const dialog = el().querySelector('app-confirmation-dialog dialog')!;
+      expect(dialog.textContent).toContain('Remove John Doe?');
+      expect(dialog.textContent).toContain("You can't undo it");
+    });
+
+    it('should stay put and say why when the API refuses', async () => {
+      const navigate = spyOn(TestBed.inject(Router), 'navigate');
+      deleteEmployee.and.returnValue(throwError(() => ({ error: { message: 'John still leads a team.' } })));
+      await component.confirmRemoval();
+      (component.confirmInputs['onConfirm'] as () => void)();
+      fixture.detectChanges();
+      expect(navigate).not.toHaveBeenCalled();
+      expect(el().querySelector('[role="alert"]')!.textContent).toContain('John still leads a team.');
     });
   });
 
   describe('org structure', () => {
     it('should lead with the job title and link the department to its people', () => {
       const meta = el().querySelector('h1')!.parentElement!;
-      expect(meta.textContent).toContain('Staff Engineer');
+      expect(meta.textContent!.replace(/\s+/g, ' ')).toContain('Staff Engineer in Engineering. Available today.');
       const link = el().querySelector('a[href="/employees?department=Engineering"]')!;
       expect(link.textContent!.trim()).toBe('Engineering');
-      expect(detail('Job title')).toBe('Staff Engineer');
+      expect(detail('Role')).toBe('Developer, senior');
       expect(detail('Department')).toBe('Engineering');
     });
 
     it('should fall back to level and role for someone without a job title', () => {
       render('HR Administrator', undefined, { ...mockEmployee, jobTitle: undefined, department: undefined });
       expect(el().textContent).toContain('Senior developer');
-      expect(detail('Job title')).toBe('—');
+      expect(detail('Department')).toBe('—');
       expect(el().querySelector('a[href^="/employees?department"]')).toBeNull();
     });
   });
 
   describe('leave balances', () => {
     const shown = () =>
-      Array.from(el().querySelectorAll('.balances > div')).map((row) =>
-        `${row.querySelector('dt')!.textContent!.trim()}: ${row.querySelector('dd')!.textContent!.replace(/\s+/g, ' ').trim()}`);
+      Array.from(el().querySelectorAll('.balances dt')).map((term) =>
+        `${term.textContent!.trim()}: ${term.nextElementSibling!.textContent!.replace(/\s+/g, ' ').trim()}`);
 
     it('should show HR what the person has left per leave type', () => {
       expect(getBalances).toHaveBeenCalledWith(1);
       expect(shown()).toEqual([
-        'Vacation: 17 of 25 days left · 3 waiting',
-        'Sick leave: 10 of 10 days left',
-        'Personal: 0 of 3 days left',
+        'Vacation: 17 of 25 days, 3 waiting',
+        'Sick leave: 10 of 10 days',
+        'Personal: 0 of 3 days',
       ]);
     });
 
@@ -337,7 +447,7 @@ describe('EmployeeDetailsComponent', () => {
       render('Team Lead', 7);
 
       expect(el().querySelector('a[href="/employees/edit/1"]')).toBeNull();
-      expect(el().querySelector('.callout')).toBeNull();
+      expect(el().querySelector('.pending')).toBeNull();
       expect(getBalances).not.toHaveBeenCalled();
     });
   });
@@ -347,8 +457,8 @@ describe('EmployeeDetailsComponent', () => {
 
     it('should show HR the salary, where it sits in the band, equity and any waiting raise', () => {
       expect(detail('Base salary')).toBe('€60,000 a year Below band');
-      expect(detail('Equity vested')).toBe('$2,400 · 480 shares');
-      expect(detail('Proposed')).toBe('€76,000, waiting for HR');
+      expect(detail('Equity vested')).toBe('$2,400 (480 shares)');
+      expect(detail('Proposed')).toMatch(/^€76,000 from 1 Jan.*, waiting for HR$/);
       expect(card()!.querySelector('a[href="/compensation/1"]')).not.toBeNull();
     });
 
@@ -382,7 +492,7 @@ describe('EmployeeDetailsComponent', () => {
   it('should show a journey under way, with its progress', () => {
     const card = el().querySelector('[aria-labelledby="journey-title"]')!;
     expect(card.querySelector('h2')!.textContent).toBe('Offboarding');
-    expect(card.textContent!.replace(/\s+/g, ' ')).toContain('Leaves 31 Jan 2099 · 1 of 2 tasks done · 1 overdue');
+    expect(card.textContent!.replace(/\s+/g, ' ')).toContain('Leaves 31 Jan 2099. 1 of 2 tasks done, 1 overdue');
     expect(card.querySelector('a[href="/journeys/4"]')).not.toBeNull();
   });
 
@@ -403,7 +513,7 @@ describe('EmployeeDetailsComponent', () => {
 
   it('should show documents to HR and the person, but not to a lead', () => {
     const card = () => el().querySelector('[aria-labelledby="documents-title"]');
-    expect(Array.from(card()!.querySelectorAll('.plain-list li span')).map((s) => s.textContent!.trim())).toEqual(['Passport', 'Identity · expired']);
+    expect(Array.from(card()!.querySelectorAll('.plain-list li span')).map((s) => s.textContent!.trim())).toEqual(['Passport', 'Identity, expired']);
     expect(card()!.querySelector('a[href="/documents?employeeId=1"]')).not.toBeNull();
     render('Team Lead', 5);
     expect(card()).toBeNull();

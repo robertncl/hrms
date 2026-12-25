@@ -6,10 +6,8 @@ import { isAuth } from '../functions/is-auth';
 /**
  * One quiet line at the end of the page.
  *
- * The ACME People screens show no footer, but the legal pages are only
- * reachable from here, so this keeps a hairline-separated row of links rather
- * than orphaning those routes. The old social links are gone: they are off
- * voice for ACME and led nowhere useful.
+ * The legal pages are only reachable from here. Anything put inside
+ * <app-footer> joins the end of the row of links.
  */
 @Component({
   selector: 'app-footer',
@@ -21,6 +19,7 @@ import { isAuth } from '../functions/is-auth';
           <a routerLink="/terms">Terms of service</a>
           <a routerLink="/privacy">Privacy policy</a>
           <a routerLink="/cookies">Cookies policy</a>
+          <ng-content />
         </div>
       }
     </footer>
@@ -32,7 +31,7 @@ import { isAuth } from '../functions/is-auth';
       align-items: center;
       justify-content: space-between;
       gap: var(--acme-space-2) var(--acme-space-6);
-      padding: var(--acme-space-4) var(--acme-space-12);
+      padding: var(--acme-space-5) max(var(--acme-gutter), (100% - var(--app-content-max)) / 2);
       border-top: 1px solid var(--app-hairline);
       color: var(--acme-color-text-subtle);
       font-size: var(--acme-text-xs);
@@ -42,12 +41,9 @@ import { isAuth } from '../functions/is-auth';
       flex-wrap: wrap;
       gap: var(--acme-space-1) var(--acme-space-4);
     }
+    .legal { color: var(--acme-color-text-muted); }
     .legal a { color: inherit; text-decoration: none; }
     .legal a:hover { color: var(--acme-color-link); text-decoration: underline; }
-
-    @media (max-width: 860px) {
-      footer { padding-inline: var(--acme-space-5); }
-    }
   `,
   standalone: true,
   imports: [AsyncPipe, RouterLink],

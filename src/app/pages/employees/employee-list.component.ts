@@ -1,9 +1,6 @@
-import { NgComponentOutlet } from '@angular/common';
 import {
-  ChangeDetectorRef,
   Component,
   ElementRef,
-  Type,
   viewChildren,
   computed,
   inject,
@@ -13,7 +10,7 @@ import {
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
-import { BehaviorSubject, forkJoin, switchMap } from 'rxjs';
+import { forkJoin } from 'rxjs';
 import { DEPARTMENTS, Employee } from 'src/app/infrastructure/types/employee';
 import { EmployeeService } from 'src/app/services/employee.service';
 import { PermissionsService } from 'src/app/services/permissions.service';
@@ -23,8 +20,9 @@ import { ProjectService } from 'src/app/services/project.service';
 import { TimeOffRequestService } from 'src/app/services/time-off-request.service';
 import { AvatarComponent } from 'src/app/shared/components/avatar.component';
 import { IconComponent } from 'src/app/shared/components/icon.component';
-import { PeopleSectionsComponent } from 'src/app/shared/components/people-sections.component';
 import { StatusIconComponent, StatusVariant } from 'src/app/shared/components/status-icon.component';
+import { compactWindow } from 'src/app/shared/functions/compact-window';
+import { tabKeyTarget } from 'src/app/shared/functions/tab-keys';
 import { awayLabels, employeeProjectNames, toCsv } from './people-table';
 
 const PAGE_SIZE = 12;
@@ -33,7 +31,6 @@ const PAGE_SIZE = 12;
   selector: 'app-employee-list',
   template: `
     <div class="page">
-      <app-people-sections />
       <div class="page-header">
         <div>
           <h1>People</h1>
@@ -47,46 +44,72 @@ const PAGE_SIZE = 12;
         </div>
       </div>
 
-      <div class="filters">
+      <div class="filter-stack">
       <div class="tabs" role="tablist" aria-label="Filter by role">
         @for (chip of chips(); track chip.position; let i = $index) {
-          <button #roleTab class="tab" type="button" role="tab" aria-controls="people-table"
+          <button #roleTab class="tab" type="button" role="tab" [id]="'people-tab-' + (chip.position || 'all')" aria-controls="people-panel"
             [attr.aria-selected]="positionFilter() === chip.position"
             [tabIndex]="positionFilter() === chip.position ? 0 : -1"
             (click)="setPosition(chip.position)" (keydown)="onTabKey($event, i)">{{ chip.label }} <span class="tab-count">{{ chip.count }}</span></button>
         }
       </div>
 
-      <div class="toolbar" role="search" aria-label="Filter people">
-        <div class="search">
-          <app-icon name="search" [size]="16" />
-          <label class="visually-hidden" for="employee-search">Search people by name, email, job title or department</label>
-          <input id="employee-search" type="search" placeholder="Search by name, email or job title"
+      <div class="filter-row" role="search" aria-label="Filter people">
+        <div class="field grow">
+          <label for="employee-search">Search</label>
+          <input id="employee-search" type="search" placeholder="Name, email or job title"
             [value]="search()" (input)="onSearch($any($event.target).value)" />
         </div>
-
-        <label class="visually-hidden" for="employee-department">Department</label>
-        <!-- [selected] per option, not [value] on the select: the value would be set before the options exist. -->
-        <select id="employee-department" class="input" (change)="setDepartment($any($event.target).value)">
-          <option value="" [selected]="!departmentFilter()">All departments</option>
-          @for (department of departments; track department) {
-            <option [value]="department" [selected]="department === departmentFilter()">{{ department }}</option>
-          }
-        </select>
-
-        <label class="acme-switch push">
+        <div class="field">
+          <label for="employee-department">Department</label>
+          <!-- [selected] per option, not [value] on the select: the value would be set before the options exist. -->
+          <select id="employee-department" (change)="setDepartment($any($event.target).value)">
+            <option value="" [selected]="!departmentFilter()">All departments</option>
+            @for (department of departments; track department) {
+              <option [value]="department" [selected]="department === departmentFilter()">{{ department }}</option>
+            }
+          </select>
+        </div>
+        <label class="acme-switch">
+          <input type="checkbox" role="switch" [checked]="awayOnly()" (change)="setAwayOnly($any($event.target).checked)" />
           <span>Away only</span>
-          <input type="checkbox" [checked]="awayOnly()" (change)="setAwayOnly($any($event.target).checked)" />
         </label>
       </div>
       </div>
 
-      <div class="table-wrap">
-        <table id="people-table" class="data-table stack">
+      <div id="people-panel" role="tabpanel" [attr.aria-labelledby]="'people-tab-' + (positionFilter() || 'all')" [class.table-wrap]="!compact()">
+        @if (compact()) {
+          <ul class="acme-list" role="list" aria-label="People">
+            @for (employee of pageRows(); track employee.id) {
+              <li>
+                <a class="acme-list__row" [routerLink]="['/employees/details', employee.id]">
+                  <app-avatar [name]="employee.firstName + ' ' + employee.lastName"
+                    [src]="employee.profilePicture" [away]="!employee.isAvailable" size="2.25rem" />
+                  <span class="acme-list__body">
+                    <span class="acme-list__title">{{ employee.firstName }} {{ employee.lastName }}</span>
+                    <span class="acme-list__meta">{{ employee.jobTitle || employee.position }}</span>
+                  </span>
+                  @if (statusTone(employee); as tone) {
+                    <span class="badge" [class.badge-info]="tone === 'info'" [class.badge-warning]="tone === 'warning'">
+                      <app-status-icon [variant]="tone" [size]="12" />
+                      {{ statusLabel(employee).split(' until ')[0] }}
+                    </span>
+                  }
+                  <app-icon class="acme-list__chevron" name="chevron-right" [size]="20" />
+                </a>
+              </li>
+            } @empty {
+              <li class="empty-state">{{ emptyMessage() }}</li>
+            }
+          </ul>
+        } @else {
+        <div class="scroller">
+        <table class="data-table">
+          <caption class="visually-hidden">People</caption>
           <thead>
             <tr>
               <th scope="col">Name</th>
-              <th scope="col">Role</th>
+              <th scope="col">Job title</th>
               <th scope="col">Department</th>
               <th scope="col">Level</th>
               <th scope="col">Status</th>
@@ -109,49 +132,43 @@ const PAGE_SIZE = 12;
                     </div>
                   </div>
                 </td>
-                <td data-label="Role">{{ employee.jobTitle || employee.position }}</td>
+                <td data-label="Job title">{{ employee.jobTitle || employee.position }}</td>
                 <td class="muted" data-label="Department">{{ employee.department || '—' }}</td>
                 <td class="muted" data-label="Level">{{ employee.level }}</td>
                 <td data-label="Status">
-                  @let tone = statusTone(employee);
-                  <span class="badge status-badge" [class.badge-info]="tone === 'info'" [class.badge-warning]="tone === 'warning'">
-                    @if (tone) {
+                  @if (statusTone(employee); as tone) {
+                    <span class="badge status-badge" [class.badge-info]="tone === 'info'" [class.badge-warning]="tone === 'warning'">
                       <app-status-icon [variant]="tone" [size]="12" />
-                    }
-                    {{ statusLabel(employee) }}
-                  </span>
+                      {{ statusLabel(employee) }}
+                    </span>
+                  } @else {
+                    <span class="muted status-badge">{{ statusLabel(employee) }}</span>
+                  }
                 </td>
                 <td class="muted projects" data-label="Projects">{{ projectNames()[employee.id] || '—' }}</td>
                 <td class="actions">
                   @if (canEditPerson(employee)) {
-                    <a class="btn btn-icon" [routerLink]="['/employees/edit', employee.id]"
-                      [title]="'Edit ' + employee.firstName">
-                      <app-icon name="edit" [size]="16" />
-                      <span class="visually-hidden">Edit {{ employee.firstName }} {{ employee.lastName }}</span>
+                    <a class="btn btn-sm btn-ghost" [routerLink]="['/employees/edit', employee.id]">
+                      Edit<span class="visually-hidden"> {{ employee.firstName }} {{ employee.lastName }}</span>
                     </a>
-                  }
-                  @if (canRemove()) {
-                    <button class="btn btn-icon" type="button" (click)="showConfirmationDialog(employee)"
-                      [title]="'Remove ' + employee.firstName">
-                      <app-icon name="x" [size]="16" />
-                      <span class="visually-hidden">Remove {{ employee.firstName }} {{ employee.lastName }}</span>
-                    </button>
                   }
                 </td>
               </tr>
             } @empty {
               <tr>
                 <td colspan="7" class="empty-state">
-                  {{ loaded() ? 'Nobody matches those filters.' : 'Loading people…' }}
+                  {{ emptyMessage() }}
                 </td>
               </tr>
             }
           </tbody>
         </table>
+        </div>
+        }
 
         @if (filtered().length) {
           <div class="table-footer">
-            <span>Showing {{ rangeStart() }}–{{ rangeEnd() }} of {{ filtered().length }}</span>
+            <span role="status">Showing {{ rangeStart() }}–{{ rangeEnd() }} of {{ filtered().length }}</span>
             <span class="pager">
               <button class="btn btn-sm" type="button" [disabled]="page() === 0"
                 (click)="page.set(page() - 1)">Previous</button>
@@ -162,31 +179,35 @@ const PAGE_SIZE = 12;
         }
       </div>
     </div>
-    <ng-container *ngComponentOutlet="confirmDialog; inputs: confirmInputs"></ng-container>
     `,
   styles: `
+    .scroller { overflow-x: auto; }
+    /* Tablets drop level and projects, which the profile has, to keep status in view. */
+    @media (max-width: 860px) {
+      :is(th, td):is(:nth-child(4), :nth-child(6)) { display: none; }
+    }
     .projects {
-      max-width: 16rem;
+      max-width: 14rem;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     .pager { display: flex; gap: var(--acme-space-2); }
-    .filters { display: grid; gap: var(--acme-space-4); }
-    .acme-switch { flex-direction: row-reverse; color: var(--acme-color-text-muted); }
+    /* On a phone the list and its pager run edge to edge. */
+    .acme-list { margin-inline: calc(-1 * var(--acme-gutter)); border-top: 1px solid var(--acme-color-border); }
+    .acme-list + .table-footer { margin-inline: calc(-1 * var(--acme-gutter)); border-top: 0; }
 
     @media (max-width: 860px) {
       .projects { max-width: none; white-space: normal; }
     }
   `,
   standalone: true,
-  imports: [NgComponentOutlet, RouterLink, AvatarComponent, IconComponent, PeopleSectionsComponent, StatusIconComponent],
+  imports: [RouterLink, AvatarComponent, IconComponent, StatusIconComponent],
 })
 export class EmployeeListComponent {
   private readonly employeeService = inject(EmployeeService);
   private readonly projectService = inject(ProjectService);
   private readonly timeOffRequestService = inject(TimeOffRequestService);
-  private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly permissions = inject(PermissionsService);
 
   canAdd = this.permissions.can('CreateEmployee');
@@ -195,7 +216,7 @@ export class EmployeeListComponent {
   /** Whom this viewer may edit: everyone for HR, their reporting line for a lead. */
   private readonly scope = computed(() => this.access.of(this.employees()));
   readonly departments = DEPARTMENTS;
-  canRemove = this.permissions.can('DeleteEmployee');
+  readonly compact = compactWindow();
 
   readonly positions: Employee['position'][] = ['Developer', 'Designer', 'QA', 'Manager'];
 
@@ -213,17 +234,12 @@ export class EmployeeListComponent {
   awayOnly = signal(false);
   page = signal(0);
 
-  private readonly refresh$ = new BehaviorSubject<void>(undefined);
   private readonly result = toSignal(
-    this.refresh$.pipe(
-      switchMap(() =>
-        forkJoin({
-          employees: this.employeeService.getEmployees(),
-          projects: this.projectService.getProjects(),
-          requests: this.timeOffRequestService.getRequests(),
-        }),
-      ),
-    ),
+    forkJoin({
+      employees: this.employeeService.getEmployees(),
+      projects: this.projectService.getProjects(),
+      requests: this.timeOffRequestService.getRequests(),
+    }),
   );
 
   employees = computed(() => this.result()?.employees ?? []);
@@ -238,10 +254,10 @@ export class EmployeeListComponent {
   chips = computed(() => {
     const employees = this.employees();
     return [
-      { position: '', label: 'Everyone', count: employees.length },
+      { position: '', label: 'All', count: employees.length },
       ...this.positions.map((position) => ({
         position,
-        label: `${position}s`,
+        label: position === 'QA' ? 'QA' : `${position}s`,
         count: employees.filter((e) => e.position === position).length,
       })),
     ];
@@ -272,20 +288,21 @@ export class EmployeeListComponent {
 
   summary = computed(() => {
     const total = this.employees().length;
-    if (!total) return 'Nobody here yet.';
-    const roles = this.positions.filter((p) => this.employees().some((e) => e.position === p)).length;
-    const awayCount = this.employees().filter((e) => !e.isAvailable).length;
-    const people = `${total} ${total === 1 ? 'person' : 'people'} across ${roles} ${roles === 1 ? 'role' : 'roles'}.`;
-    return awayCount
-      ? `${people} ${awayCount} ${awayCount === 1 ? 'is' : 'are'} away today.`
-      : `${people} Everyone is in today.`;
+    if (!total) return this.loaded() ? 'Nobody here yet.' : 'Loading people…';
+    const away = this.employees().filter((e) => !e.isAvailable).length;
+    const people = `${total} ${total === 1 ? 'person' : 'people'}`;
+    return away ? `${people}, ${away} of them away today.` : `${people}, everyone in today.`;
   });
 
+  emptyMessage = computed(() =>
+    this.loaded() ? 'Nobody matches those filters. Clear the search or pick another department.' : 'Loading people…',
+  );
+
   statusLabel(employee: Employee): string {
-    return employee.isAvailable ? 'In today' : (this.away()[employee.id] ?? 'Away');
+    return employee.isAvailable ? 'Available' : (this.away()[employee.id] ?? 'Away');
   }
 
-  /** In today stays neutral; sick leave is a warning, any other absence info. */
+  /** Being in needs no badge; sick leave is a warning, any other absence info. */
   statusTone(employee: Employee): StatusVariant | null {
     if (employee.isAvailable) return null;
     return this.statusLabel(employee).startsWith('Sick') ? 'warning' : 'info';
@@ -294,12 +311,7 @@ export class EmployeeListComponent {
   /** Arrow keys, Home and End move between the role tabs. */
   onTabKey(event: KeyboardEvent, index: number) {
     const chips = this.chips();
-    const next =
-      event.key === 'ArrowRight' ? (index + 1) % chips.length
-      : event.key === 'ArrowLeft' ? (index - 1 + chips.length) % chips.length
-      : event.key === 'Home' ? 0
-      : event.key === 'End' ? chips.length - 1
-      : null;
+    const next = tabKeyTarget(event.key, index, chips.length);
     if (next === null) return;
     event.preventDefault();
     this.setPosition(chips[next].position);
@@ -339,42 +351,5 @@ export class EmployeeListComponent {
     link.download = 'acme-people.csv';
     link.click();
     URL.revokeObjectURL(url);
-  }
-
-  isConfirmationOpen = false;
-  confirmDialog: Type<unknown> | null = null;
-  confirmInputs: Record<string, unknown> = {};
-
-  async showConfirmationDialog(employee?: Employee) {
-    this.confirmDialog = await import(
-      '../../shared/components/confirmation-dialog.component'
-    ).then((m) => m.ConfirmationDialogComponent);
-    const name = employee ? `${employee.firstName} ${employee.lastName}` : 'this person';
-    this.confirmInputs = {
-      title: employee ? `Remove ${name}?` : 'Remove this person?',
-      message: employee
-        ? `This removes ${employee.firstName} from People, along with their time off history and their place on every project. You can't undo it.`
-        : 'This person will be removed.',
-      confirmLabel: 'Remove person',
-      cancelLabel: employee ? `Keep ${employee.firstName}` : 'Cancel',
-      // Away people are the ones most likely being removed by mistake.
-      note:
-        employee && !employee.isAvailable
-          ? `${employee.firstName} is away right now — ${this.statusLabel(employee).toLowerCase()}.`
-          : '',
-      destructive: true,
-      onConfirm: () => employee && this.deleteEmployee(employee),
-      onClose: () => {
-        this.isConfirmationOpen = false;
-        this.confirmDialog = null;
-      },
-    };
-    this.isConfirmationOpen = true;
-    // The lazy import resolves outside zone.js's tracking, so ask for a render.
-    this.changeDetector.markForCheck();
-  }
-
-  private deleteEmployee(employee: Employee) {
-    this.employeeService.deleteEmployee(employee.id).subscribe(() => this.refresh$.next());
   }
 }

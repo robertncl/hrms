@@ -6,7 +6,6 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { AUDIT_ACTIONS, AUDIT_ENTITY_LABELS, AuditEntry, AuditQuery } from 'src/app/infrastructure/types/audit';
 import { AuditService } from 'src/app/services/audit.service';
 import { EmployeeService } from 'src/app/services/employee.service';
-import { PeopleSectionsComponent } from 'src/app/shared/components/people-sections.component';
 import { csvCell } from 'src/app/pages/employees/people-table';
 
 const PAGE = 50;
@@ -21,7 +20,6 @@ const TYPING_PAUSE_MS = 250;
   selector: 'app-audit-log',
   template: `
     <div class="page">
-      <app-people-sections />
       <div class="page-header">
         <div>
           <h1>Audit log</h1>
@@ -141,7 +139,7 @@ const TYPING_PAUSE_MS = 250;
       .log li { grid-template-columns: minmax(0, 1fr); gap: var(--acme-space-1); }
     }
   `,
-  imports: [RouterLink, PeopleSectionsComponent],
+  imports: [RouterLink],
 })
 export class AuditLogComponent {
   /** `?employeeId=` from a profile's History link. */

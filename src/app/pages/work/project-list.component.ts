@@ -6,7 +6,6 @@ import { forkJoin } from 'rxjs';
 import { EmployeeService } from 'src/app/services/employee.service';
 import { ProjectService } from 'src/app/services/project.service';
 import { AvatarComponent } from 'src/app/shared/components/avatar.component';
-import { PeopleSectionsComponent } from 'src/app/shared/components/people-sections.component';
 import { StatusIconComponent } from 'src/app/shared/components/status-icon.component';
 import { projectStaffing } from './project-staffing';
 
@@ -14,7 +13,6 @@ import { projectStaffing } from './project-staffing';
   selector: 'app-project-list',
   template: `
     <div class="page">
-      <app-people-sections />
       <div class="page-header">
         <div>
           <h1>Projects</h1>
@@ -132,7 +130,7 @@ import { projectStaffing } from './project-staffing';
     }
   `,
   standalone: true,
-  imports: [NgOptimizedImage, RouterLink, AvatarComponent, PeopleSectionsComponent, StatusIconComponent],
+  imports: [NgOptimizedImage, RouterLink, AvatarComponent, StatusIconComponent],
 })
 export class ProjectListComponent {
   private readonly projectService = inject(ProjectService);

@@ -2,10 +2,11 @@ import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { WordmarkComponent } from './wordmark.component';
 
 /**
- * Split layout for the signed-out pages: the form on the left, and a dark
- * Graphite panel on the right carrying the product promise over a photograph.
+ * Split layout for the signed-out pages: the form on the left, and beside it
+ * either what the page puts in its `[aside]` slot (with `hasAside` set), or a
+ * dark Graphite panel carrying the product promise over a photograph.
  *
- * The panel is the one dark surface in a light-only system, so nothing on it
+ * That panel is the one dark surface in a light-only system, so nothing on it
  * keys off a light-page token: its text is pinned to Graphite 0 and 300, the
  * colours the system's dark deck bookends use on Graphite 950.
  */
@@ -27,13 +28,17 @@ import { WordmarkComponent } from './wordmark.component';
         <span class="legal">&copy; ACME Corp. Since 1949, and still not liable for the anvils.</span>
       </main>
 
-      <aside class="promo">
-        <img src="assets/images/golden-gate-bridge.jpg" alt="" />
-        <div class="promo-body">
-          <span class="promo-kicker">ACME People</span>
-          <p>{{ promo() }}</p>
-        </div>
-      </aside>
+      @if (hasAside()) {
+        <aside class="aside"><div><ng-content select="[aside]" /></div></aside>
+      } @else {
+        <aside class="promo">
+          <img src="assets/images/golden-gate-bridge.jpg" alt="" />
+          <div class="promo-body">
+            <span class="promo-kicker">ACME People</span>
+            <p>{{ promo() }}</p>
+          </div>
+        </aside>
+      }
     </div>
   `,
   styles: `
@@ -50,17 +55,17 @@ import { WordmarkComponent } from './wordmark.component';
       /* Keeps the brand, form and legal line apart when the form is taller
          than the screen and the auto margins below collapse to nothing. */
       gap: var(--acme-space-8);
-      padding: var(--acme-space-12) var(--acme-space-16);
+      padding: var(--acme-space-8) var(--acme-gutter);
     }
 
     .form-body {
-      margin: auto 0;
+      margin: auto;
       width: 100%;
-      max-width: 400px;
+      max-width: 384px;
       display: grid;
       gap: var(--acme-space-6);
     }
-    .form-body h1 { margin: 0; }
+    .form-body h1 { margin: 0; font-size: var(--acme-text-4xl); }
     .form-body > div > p {
       margin-top: var(--acme-space-2);
       font-size: var(--acme-text-md);
@@ -68,6 +73,16 @@ import { WordmarkComponent } from './wordmark.component';
     }
 
     .legal { font-size: var(--acme-text-xs); color: var(--acme-color-text-subtle); }
+
+    .aside {
+      display: grid;
+      align-content: center;
+      justify-content: center;
+      grid-template-columns: minmax(0, 480px);
+      padding: var(--acme-space-8) var(--acme-gutter);
+      border-inline-start: 1px solid var(--acme-color-border);
+      background: var(--acme-color-surface);
+    }
 
     .promo {
       position: relative;
@@ -114,9 +129,9 @@ import { WordmarkComponent } from './wordmark.component';
 
     @media (max-width: 960px) {
       .auth { grid-template-columns: minmax(0, 1fr); }
-      .form-side { padding: var(--acme-space-8) var(--acme-space-5); }
+      .aside { border-inline-start: 0; border-block-start: 1px solid var(--acme-color-border); }
       /* The promo is reassurance, not content — it goes last on a phone. */
-      .promo { padding: var(--acme-space-8) var(--acme-space-5); min-height: 14rem; }
+      .promo { padding: var(--acme-space-8) var(--acme-gutter); min-height: 14rem; }
       .promo-body p { font-size: var(--acme-text-xl); }
     }
   `,
@@ -126,6 +141,8 @@ import { WordmarkComponent } from './wordmark.component';
 export class AuthLayoutComponent {
   heading = input.required<string>();
   subheading = input('');
+  /** Set when the page fills the `[aside]` slot, which then replaces the photograph. */
+  hasAside = input(false);
   promo = input(
     'Every request, interview and course in one place — so Mondays start with decisions, not digging.',
   );

@@ -1,11 +1,17 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { Observable, Subject, merge, of } from 'rxjs';
-import { catchError, concatMap, map, switchMap } from 'rxjs/operators';
+import { catchError, concatMap, map, switchMap, tap } from 'rxjs/operators';
 import { TimeOffRequestService } from './time-off-request.service';
 import { TimeOffRequest } from '../infrastructure/types/time-off-request.type';
 import { toObservable, toSignal } from '@angular/core/rxjs-interop';
 import { Notification } from '../infrastructure/types/notification';
+
+/** A change that went through, so the page can say so. */
+export type TimeOffChange = {
+  kind: 'approved' | 'declined' | 'deleted' | 'sent';
+  request: Omit<TimeOffRequest, 'id' | 'status'>;
+};
 
 @Injectable({ providedIn: 'root' })
 export class TimeOffManagementService {
@@ -17,6 +23,8 @@ export class TimeOffManagementService {
   private readonly refresh$ = new Subject<void>();
   /** Why the last change was refused (over balance, outside your team…), or '' when it went through. */
   readonly error = signal('');
+  /** Every change that has gone through since `beginChange()`. */
+  readonly changes = signal<TimeOffChange[]>([]);
   selectedType = signal<
     | 'Vacation'
     | 'Sick Leave'
@@ -32,16 +40,16 @@ export class TimeOffManagementService {
       // concatMap, not switchMap: approving several requests in a row must
       // send every one, not cancel all but the last.
       this.deleteRequest$.pipe(
-        concatMap((r) => this.attempt(this.timeOffRequestService.deleteRequest(r.id)))
+        concatMap((r) => this.attempt(this.timeOffRequestService.deleteRequest(r.id), { kind: 'deleted', request: r }))
       ),
       this.approveRequest$.pipe(
-        concatMap((r) => this.attempt(this.timeOffRequestService.approveRequest(r.id)))
+        concatMap((r) => this.attempt(this.timeOffRequestService.approveRequest(r.id), { kind: 'approved', request: r }))
       ),
       this.rejectRequest$.pipe(
-        concatMap((r) => this.attempt(this.timeOffRequestService.rejectRequest(r.id)))
+        concatMap((r) => this.attempt(this.timeOffRequestService.rejectRequest(r.id), { kind: 'declined', request: r }))
       ),
       this.createRequest$.pipe(
-        concatMap((r) => this.attempt(this.timeOffRequestService.createRequest(r)))
+        concatMap((r) => this.attempt(this.timeOffRequestService.createRequest(r), { kind: 'sent', request: r }))
       )
     ).pipe(
       switchMap(() => {
@@ -80,13 +88,20 @@ export class TimeOffManagementService {
     this.refresh$.next();
   }
 
+  /** Call before each thing the user does: what the last one did is no longer news. */
+  beginChange() {
+    this.error.set('');
+    this.changes.set([]);
+  }
+
   /**
    * Runs one change. A refusal is reported through `error` and swallowed, so
    * the stream (and with it the whole list) survives to take the next action.
    */
-  private attempt(action: Observable<unknown>): Observable<unknown> {
+  private attempt(action: Observable<unknown>, change: TimeOffChange): Observable<unknown> {
     this.error.set('');
     return action.pipe(
+      tap(() => this.changes.update((changes) => [...changes, change])),
       catchError((error: HttpErrorResponse) => {
         this.error.set(error.error?.message ?? "That change didn't go through. Try again.");
         return of(null);

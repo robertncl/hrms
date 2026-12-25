@@ -181,6 +181,19 @@ describe('TimeOffManagementService', () => {
     });
   });
 
+  it('should record what went through, but not what was refused', () => {
+    TestBed.tick();
+    service.rejectRequest(mockRequests[0]);
+    expect(service.changes()).toEqual([{ kind: 'declined', request: mockRequests[0] }]);
+
+    service.beginChange();
+    expect(service.changes()).toEqual([]);
+
+    mockTimeOffRequestService.approveRequest.and.returnValue(throwError(() => new HttpErrorResponse({ status: 500 })));
+    service.approveRequest(mockRequests[0]);
+    expect(service.changes()).toEqual([]);
+  });
+
   it('should send every approval when several are made in a row', () => {
     TestBed.tick();
     // Each approval stays in flight until its subject completes.
