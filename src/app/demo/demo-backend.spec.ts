@@ -200,6 +200,56 @@ describe('DemoBackend', () => {
     });
   });
 
+  describe('with a second tab open', () => {
+    /** Another copy of the app, reading and writing the same storage. */
+    let other: DemoBackend;
+    const inOther = (method: 'GET' | 'PATCH' | 'DELETE', url: string, body: unknown = null) => {
+      const req = new HttpRequest<unknown>(method as 'PATCH', url, body, { headers: new HttpHeaders({ Authorization: `Bearer ${token}` }) });
+      return firstValueFrom(other.handle(req)!) as Promise<HttpResponse<Employee>>;
+    };
+    beforeEach(() => {
+      other = TestBed.runInInjectionContext(() => new DemoBackend());
+      other.latency = 0;
+    });
+
+    it("should keep both tabs' changes and both audit entries", async () => {
+      await request(http.patch('/employees/2', { location: 'Lisbon' }));
+      await inOther('PATCH', '/employees/3', { location: 'Berlin' });
+      await request(http.patch('/employees/4', { location: 'Remote' }));
+
+      const saved = JSON.parse(localStorage.getItem('acme-people-db')!) as typeof seed;
+      expect([2, 3, 4].map(id => saved.employees.find(e => e.id === id)!.location)).toEqual(['Lisbon', 'Berlin', 'Remote']);
+      expect(saved['audit-log'].slice(-3).map(e => e.entityId)).toEqual([2, 3, 4]);
+    });
+
+    it('should show what the other tab changed, removed or reset', async () => {
+      await request(http.patch('/employees/2', { location: 'Lisbon' }));
+      expect((await inOther('GET', '/employees/2')).body!.location).toBe('Lisbon');
+      await inOther('DELETE', '/employees/18');
+      await expectError(request(http.get('/employees/18')), 404);
+      other.reset();
+      expect((await request(http.get<Employee>('/employees/2'))).location).toBe(seed.employees[1].location);
+    });
+
+    it('should never give two people the same id', async () => {
+      const hire = { firstName: 'New', lastName: 'Hire', email: 'new.hire@acme.com', position: 'QA', level: 'Junior' };
+      const { id } = await request(http.post<Employee>('/employees', hire));
+      const req = new HttpRequest<unknown>('POST', '/employees', { ...hire, email: 'newer.hire@acme.com' }, { headers: new HttpHeaders({ Authorization: `Bearer ${token}` }) });
+      const second = await firstValueFrom(other.handle(req)!) as HttpResponse<Employee>;
+      expect(second.body!.id).toBe(id + 1);
+    });
+  });
+
+  it('should save only when something changed', async () => {
+    const save = spyOn(Storage.prototype, 'setItem').and.callThrough();
+    await request(http.get('/employees'));
+    await expectError(request(http.patch('/employees/2', { level: 'Emperor' })), 422);
+    await expectError(request(http.delete('/employees/999')), 404);
+    expect(save).not.toHaveBeenCalled();
+    await request(http.patch('/employees/2', { level: 'Lead' }));
+    expect(save).toHaveBeenCalled();
+  });
+
   it('should persist changes and restore the seed on reset', async () => {
     await request(http.delete('/employees/1'));
     expect(JSON.parse(localStorage.getItem('acme-people-db')!).employees.length).toBe(seed.employees.length - 1);

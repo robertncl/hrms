@@ -216,7 +216,7 @@ Dates are relative to today, so the demo always looks current.
 - **As anyone,** open People › Org chart and search for "release": the chart narrows to Henry Silva and the two managers above him.
 - **As the HR Administrator,** approve Olivia's raise for Liam from Home, filter Compensation to people below their band, grant Henry Silva options, record an exercise for Liam, or edit a pay band. Filter People by department, change someone's phone number, or remove a person.
 
-Changes are saved to `localStorage`, so they survive a reload. The refresh button in the top bar, beside the notifications bell, restores the original data. Data saved by an older version is upgraded in place, keeping your changes.
+Changes are saved to `localStorage`, so they survive a reload. With the app open in two tabs, each picks up the other's changes the next time it loads or saves something. The refresh button in the top bar, beside the notifications bell, restores the original data. Data saved by an older version is upgraded in place, keeping your changes.
 
 ### Using a real API
 
