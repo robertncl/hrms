@@ -103,7 +103,7 @@ const PAGE_SIZE = 12;
             }
           </ul>
         } @else {
-        <div class="scroller">
+        <div class="scroller" role="region" aria-label="People" tabindex="0">
         <table class="data-table">
           <caption class="visually-hidden">People</caption>
           <thead>

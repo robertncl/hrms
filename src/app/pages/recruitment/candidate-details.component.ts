@@ -125,7 +125,7 @@ const STEPS = ['CV', 'Interview', 'Feedback', 'Offer', 'Onboarding'];
       gap: var(--acme-space-4);
     }
     .candidate-head .who { flex: 1 1 16rem; }
-    .candidate-head h1 { margin: 0; font-size: var(--acme-text-3xl); }
+    .candidate-head h1 { margin: 0; }
 
     .meta {
       display: flex;

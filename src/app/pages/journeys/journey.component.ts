@@ -126,6 +126,8 @@ import { canDoTask, ownerLabel } from './journeys';
       padding: var(--acme-space-3) var(--acme-space-5); border-top: 1px solid var(--acme-color-border);
     }
     .tasks input { margin-top: 0.3rem; width: 1.1rem; height: 1.1rem; flex: none; }
+    /* A fingertip needs 24px. */
+    @media (pointer: coarse) { .tasks input { margin-top: 0; width: 1.5rem; height: 1.5rem; } }
     .tasks label { display: grid; gap: 2px; min-width: 0; cursor: pointer; }
     .tasks input:disabled + label { cursor: default; }
     .tasks li.is-done .title { text-decoration: line-through; color: var(--acme-color-text-muted); }

@@ -118,12 +118,15 @@ const fullName = (e: Employee) => `${e.firstName} ${e.lastName}`;
     .node.is-focus { outline: 2px solid var(--acme-color-focus); outline-offset: -2px; }
     .who { display: grid; min-width: 0; flex: 1; line-height: 1.3; }
     .who a { font-weight: 600; color: var(--acme-color-text); text-decoration: none; }
+    @media (pointer: coarse) { .who a { padding-block: 2px; } }
     .who a:hover { color: var(--acme-color-link); text-decoration: underline; }
     .who .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .toggle { flex: none; white-space: nowrap; }
     @media (max-width: 640px) {
       .org ul { margin-inline-start: 0.5rem; padding-inline-start: 0.75rem; }
       .node { flex-wrap: wrap; }
+      /* Most of the row, so a manager's report count goes below the name instead of squeezing it. */
+      .who { flex-basis: 60%; }
       .who .small { white-space: normal; }
       .toggle { margin-inline-start: calc(2.25rem + var(--acme-space-3)); }
     }

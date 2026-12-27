@@ -154,7 +154,7 @@ const NAV_ITEMS: NavItem[] = [
     .tabbar { z-index: 20; }
 
     .reset {
-      padding: 0;
+      padding: var(--acme-space-1) 0;
       border: 0;
       background: none;
       color: inherit;

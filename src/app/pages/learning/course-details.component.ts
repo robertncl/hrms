@@ -125,9 +125,9 @@ const DEFAULT_DUE_DAYS = 30;
                     <td><span [class]="'badge badge-' + tone(enrollment)">{{ statusLabel(enrollment) }}</span></td>
                     <td class="num" data-label="Due">
                       @if (enrollment.status === 'Completed') {
-                        Done {{ enrollment.completedAt | date: 'MMM d' }}
+                        Done {{ enrollment.completedAt | date: 'd MMM' }}
                       } @else if (enrollment.dueDate) {
-                        {{ enrollment.dueDate | date: 'MMM d, y' }}
+                        {{ enrollment.dueDate | date: 'd MMM y' }}
                       } @else {
                         <span class="muted">No due date</span>
                       }

@@ -19,7 +19,7 @@ export type BarListItem = { label: string; value: number; link?: string | unknow
             <span class="label">{{ item.label }}</span>
           }
           <span class="track">
-            <span class="bar" [style.flex-basis.%]="(item.value / max()) * 88"></span>
+            <span class="bar" [style.--share]="item.value / max()"></span>
             <span class="value">{{ item.value }}{{ unit() }}</span>
           </span>
         </li>
@@ -27,6 +27,7 @@ export type BarListItem = { label: string; value: number; link?: string | unknow
     </ul>
   `,
   styles: `
+    :host { display: block; container-type: inline-size; }
     .bars {
       list-style: none;
       margin: 0;
@@ -54,9 +55,11 @@ export type BarListItem = { label: string; value: number; link?: string | unknow
       gap: var(--acme-space-2);
       min-height: 20px;
     }
-    /* Graphite carries the data; Blue is reserved for the one takeaway. */
+    /* Graphite carries the data; Blue is reserved for the one takeaway. A full
+       bar stops short of the end by the width of its value ("100%"). */
     .bar {
-      flex: 0 0 0;
+      flex: none;
+      width: calc((100% - 3.25rem) * var(--share));
       min-width: 2px;
       height: 12px;
       border-radius: 0 var(--acme-radius-sm) var(--acme-radius-sm) 0;
@@ -69,6 +72,11 @@ export type BarListItem = { label: string; value: number; link?: string | unknow
       font-size: var(--acme-text-sm);
       font-variant-numeric: tabular-nums;
       color: var(--acme-color-text);
+    }
+    /* Too narrow for two columns: each label goes above its bar. */
+    @container (max-width: 26rem) {
+      .bars { grid-template-columns: minmax(0, 1fr); }
+      li { grid-template-columns: minmax(0, 1fr); padding: 0; }
     }
   `,
   imports: [RouterLink],

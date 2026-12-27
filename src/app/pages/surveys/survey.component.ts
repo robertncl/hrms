@@ -184,14 +184,14 @@ const KIND_LABELS: Record<QuestionKind, string> = { scale: 'Agree 1–5', enps: 
                     <thead><tr><th scope="col">Department</th><th scope="col" class="num">Answers</th><th scope="col" class="num">Agreeing</th><th scope="col" class="num">eNPS</th></tr></thead>
                     <tbody>
                       @for (g of results.byDepartment; track g.department) {
-                        <tr><th scope="row">{{ g.department }}</th><td class="num">{{ g.responses }}</td><td class="num">{{ g.favourable ?? '—' }}%</td><td class="num">{{ g.enps ?? '—' }}</td></tr>
+                        <tr><th scope="row">{{ g.department }}</th><td class="num">{{ g.responses }}</td><td class="num">{{ g.favourable === undefined ? '—' : g.favourable + '%' }}</td><td class="num">{{ g.enps ?? '—' }}</td></tr>
                       }
                     </tbody>
                   </table>
                 </div>
               }
               @if (results.hiddenGroups) {
-                <p class="muted small">{{ results.hiddenGroups }} {{ results.hiddenGroups === 1 ? 'department is' : 'departments are' }} left out so that no group of fewer than {{ threshold }} answers can be seen or worked out.</p>
+                <p class="muted small left-out">{{ results.hiddenGroups }} {{ results.hiddenGroups === 1 ? 'department is' : 'departments are' }} left out so that no group of fewer than {{ threshold }} answers can be seen or worked out.</p>
               }
               @if (results.comments.length) {
                 <h3>Comments</h3>
@@ -233,6 +233,7 @@ const KIND_LABELS: Record<QuestionKind, string> = { scale: 'Agree 1–5', enps: 
     .enps strong { font: 700 var(--acme-text-2xl) / 1.2 var(--acme-font-display); font-variant-numeric: tabular-nums; }
     .statements { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--acme-space-3); }
     .statements li { display: grid; gap: 2px; font-size: var(--acme-text-sm); }
+    .left-out { margin: var(--acme-space-3) 0 0; }
     .comments { margin: 0; padding-inline-start: 1.25rem; display: grid; gap: var(--acme-space-2); }
   `,
   imports: [RouterLink, ProgressMeterComponent],
