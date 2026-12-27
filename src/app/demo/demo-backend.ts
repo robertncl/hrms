@@ -53,6 +53,8 @@ import {
 } from './demo-data';
 
 const STORAGE_KEY = 'acme-people-db';
+/** Changes with every save, so a tab can tell that another one has saved since. */
+const REVISION_KEY = 'acme-people-db-revision';
 /** Sessions the API has issued, kept apart from the data so a reset doesn't sign anyone out. */
 const SESSIONS_KEY = 'acme-people-sessions';
 /** How long a sign-in lasts. */
@@ -176,6 +178,8 @@ const LEAVE_COST_FIELDS = ['employeeId', 'type', 'startDate', 'endDate'] as cons
 export class DemoBackend {
     /** Simulated network latency, so loading states are visible. */
     latency = 250;
+    /** The save this tab's copy of the data came from. */
+    private revision = readRevision();
     private db = this.load();
     /** Failed sign-ins by address, so a password can't be guessed by trying them all. */
     private readonly failedSignIns = new Map<string, { count: number; lockedUntil: number }>();
@@ -191,6 +195,7 @@ export class DemoBackend {
     /** Returns a response for API requests, or null to let the request through. */
     handle(req: HttpRequest<unknown>): Observable<HttpEvent<unknown>> | null {
         this.memo.clear();
+        this.catchUp();
         const url = new URL(req.urlWithParams, 'http://demo.invalid');
         const [first, second, third, ...rest] = url.pathname.split('/').filter(Boolean);
 
@@ -222,9 +227,9 @@ export class DemoBackend {
         } else {
             return null;
         }
-        // A read leaves the data as it was (bar an audit entry, which sets
-        // `changed`), so it needn't re-serialise everything, documents included.
-        if (req.method !== 'GET' || this.changed) {
+        // A read or a refusal leaves the data as it was (bar an audit entry, which
+        // sets `changed`), so it needn't re-serialise everything, documents included.
+        if (this.changed || (req.method !== 'GET' && result.status < 400)) {
             this.save();
         }
         this.changed = false;
@@ -1853,12 +1858,35 @@ export class DemoBackend {
         return createDemoDatabase();
     }
 
+    /**
+     * Picks up what another tab has saved since this one last read or wrote.
+     * Each tab holds its own copy and saves all of it, so working from an old
+     * one would undo the other tab's changes, audit entries included.
+     */
+    private catchUp() {
+        const latest = readRevision();
+        // No revision means the data was cleared, or never saved: keep what's here.
+        if (latest === null || latest === this.revision) return;
+        this.revision = latest;
+        this.db = this.load();
+    }
+
     private save() {
         try {
             localStorage.setItem(STORAGE_KEY, JSON.stringify(this.db));
+            this.revision = toHex(crypto.getRandomValues(new Uint8Array(8)));
+            localStorage.setItem(REVISION_KEY, this.revision);
         } catch {
             // Storage may be full or blocked; the demo keeps working in memory.
         }
+    }
+}
+
+function readRevision(): string | null {
+    try {
+        return localStorage.getItem(REVISION_KEY);
+    } catch {
+        return null;
     }
 }
 
