@@ -1026,10 +1026,16 @@ table.data-table {
   inset-inline: auto var(--acme-space-4);
   width: min(400px, calc(100vw - var(--acme-space-8)));
   max-height: calc(100dvh - var(--app-topbar-h) - var(--acme-space-6));
+  height: auto;
+  max-width: none;
+  margin: 0;
+  padding: 0;
   border: 1px solid var(--acme-color-border);
   border-radius: var(--acme-radius-xl);
   overflow: hidden;
 }
+/* .panel sets a display, which would show a closed dialog. */
+dialog.panel:not([open]) { display: none; }
 
 .panel-header {
   display: flex;
@@ -1062,15 +1068,6 @@ table.data-table {
   background: var(--acme-color-surface);
 }
 .panel-footer .push { margin-left: auto; }
-
-.scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 29;
-  border: 0;
-  padding: 0;
-  background: var(--acme-color-scrim);
-}
 
 /* ---------- Dialogs ---------- */
 dialog {

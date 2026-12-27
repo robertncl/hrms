@@ -98,16 +98,44 @@ describe('NotificationsPanelComponent', () => {
     expect(titles).toEqual(['Time Off', 'Birthday']);
   });
 
-  it('should emit dismiss from the close button and the scrim', () => {
-    const emitted: unknown[] = [];
-    component.dismiss.subscribe(() => emitted.push(true));
+  describe('as a dialog', () => {
+    const dialog = () => fixture.debugElement.query(By.css('dialog')).nativeElement as HTMLDialogElement;
+    const closeButton = () => dialog().querySelector<HTMLButtonElement>('button[autofocus]')!;
 
-    fixture.debugElement
-      .queryAll(By.css('.panel-header button'))
-      .at(-1)!.nativeElement.click();
-    fixture.debugElement.query(By.css('.scrim')).nativeElement.click();
+    it('should open as a modal, named by its heading, with focus on the close button', () => {
+      expect(dialog().matches(':modal')).toBeTrue();
+      expect(document.getElementById(dialog().getAttribute('aria-labelledby')!)!.textContent).toBe('Notifications');
+      expect(document.activeElement).toBe(closeButton());
+    });
 
-    expect(emitted.length).toBe(2);
+    it('should emit dismiss once it has closed, from the button or any other way', async () => {
+      let emitted = 0;
+      component.dismiss.subscribe(() => emitted++);
+      const closed = () => new Promise((resolve) => dialog().addEventListener('close', resolve, { once: true }));
+
+      let done = closed();
+      closeButton().click();
+      await done;
+      expect(emitted).toBe(1);
+
+      dialog().showModal();
+      done = closed();
+      dialog().close(); // What Escape and a click outside do.
+      await done;
+      expect(emitted).toBe(2);
+    });
+
+    it('should give focus back to whatever opened it', () => {
+      const opener = document.createElement('button');
+      document.body.append(opener);
+      dialog().close();
+      opener.focus();
+      dialog().showModal();
+      expect(document.activeElement).not.toBe(opener);
+      dialog().close();
+      expect(document.activeElement).toBe(opener);
+      opener.remove();
+    });
   });
 
   it('should show an empty state when there is nothing to show', () => {

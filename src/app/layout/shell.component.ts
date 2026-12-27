@@ -75,7 +75,7 @@ const NAV_ITEMS: NavItem[] = [
           <kbd aria-hidden="true">{{ shortcutHint }}</kbd>
         </form>
 
-        <button class="btn btn-icon bell" type="button" (click)="notificationsOpen.set(true)">
+        <button class="btn btn-icon bell" type="button" aria-haspopup="dialog" (click)="notificationsOpen.set(true)">
           <app-icon name="bell" [size]="18" />
           @if (unreadCount()) {
             <span class="dot" aria-hidden="true"></span>
