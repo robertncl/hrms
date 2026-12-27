@@ -1,6 +1,6 @@
 import { ApplicationConfig, APP_INITIALIZER, Injectable, inject } from '@angular/core';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
-import { RouterStateSnapshot, TitleStrategy, provideRouter, withComponentInputBinding } from '@angular/router';
+import { RouterStateSnapshot, TitleStrategy, provideRouter, withComponentInputBinding, withPreloading } from '@angular/router';
 import { Title } from '@angular/platform-browser';
 import { IMAGE_LOADER } from '@angular/common';
 
@@ -9,6 +9,7 @@ import { addApiUrl } from './shared/interceptors/api-url.interceptor';
 import { authInterceptor } from './shared/interceptors/auth.interceptor';
 import { employeePermissionsInterceptor } from './shared/interceptors/employee-permissions.interceptor';
 import { AuthService } from './services/auth.service';
+import { IdlePreload } from './shared/idle-preload';
 import { TruncateLimit } from './shared/directives/truncate.directive';
 import { ImageLoaderConfig } from '@angular/common';
 import { environment } from 'src/environments/environment';
@@ -31,7 +32,7 @@ export class HrmsTitleStrategy extends TitleStrategy {
 
 export const appConfig: ApplicationConfig = {
   providers: [
-    provideRouter(routes, withComponentInputBinding()),
+    provideRouter(routes, withComponentInputBinding(), withPreloading(IdlePreload)),
     provideHttpClient(
       withInterceptors([
         addApiUrl,
