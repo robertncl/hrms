@@ -7,7 +7,8 @@ import {
   Type,
   inject,
 } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { loadable } from 'src/app/shared/functions/loadable';
 import { DatePipe, NgComponentOutlet } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { map } from 'rxjs';
@@ -162,9 +163,10 @@ export class CandidateDetailsComponent implements OnChanges {
   stage = candidateStage;
   tone = candidateTone;
 
-  private readonly employees = toSignal(
-    inject(EmployeeService).getEmployees().pipe(map((list) => new Map(list.map((e) => [e.id, e])))),
-  );
+  private readonly employeeService = inject(EmployeeService);
+  private readonly employees = loadable(() =>
+    this.employeeService.getEmployees().pipe(map((list) => new Map(list.map((e) => [e.id, e])))),
+  ).value;
 
   constructor() {
     const changeDetector = inject(ChangeDetectorRef);

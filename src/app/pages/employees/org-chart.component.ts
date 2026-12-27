@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { loadable } from 'src/app/shared/functions/loadable';
 import { RouterLink } from '@angular/router';
 import { Employee } from 'src/app/infrastructure/types/employee';
 import { EmployeeService } from 'src/app/services/employee.service';
@@ -53,6 +53,10 @@ const fullName = (e: Employee) => `${e.firstName} ${e.lastName}`;
         } @else {
           <p class="empty-state">Nobody matches “{{ search() }}”.</p>
         }
+      } @else if (people.failed()) {
+        <div class="alert alert-error" role="alert">
+          The org chart didn't load. <button class="link-btn" type="button" (click)="people.retry()">Try again</button>
+        </div>
       } @else {
         <p class="loading">Loading the org chart…</p>
       }
@@ -135,7 +139,8 @@ export class OrgChartComponent {
   focus = input<string>('');
 
   private readonly employeeService = inject(EmployeeService);
-  readonly employees = toSignal(this.employeeService.getEmployees(), { initialValue: [] as Employee[] });
+  readonly people = loadable(() => this.employeeService.getEmployees());
+  readonly employees = computed((): Employee[] => this.people.value() ?? []);
 
   readonly search = signal('');
   readonly term = computed(() => this.search().trim().toLowerCase());

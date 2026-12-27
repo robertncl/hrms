@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, inject, signal } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { Component, computed, inject, signal } from '@angular/core';
+import { loadable } from 'src/app/shared/functions/loadable';
 import { ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { EmployeeService, NewEmployee } from 'src/app/services/employee.service';
@@ -27,6 +27,11 @@ import { EmployeeFormFieldsComponent, createEmployeeForm } from './employee-form
         </div>
 
         <app-employee-form-fields [form]="form" [emailHint]="emailHint()" [people]="people()" />
+        @if (peopleList.failed()) {
+          <div class="alert alert-error" role="alert">
+            The people for “Reports to” didn't load. <button class="link-btn" type="button" (click)="peopleList.retry()">Try again</button>
+          </div>
+        }
 
         @if (error()) {
           <p class="alert alert-error" role="alert">{{ error() }}</p>
@@ -62,7 +67,8 @@ export class CreateEmployeeComponent {
 
   form = createEmployeeForm();
   /** For the "Reports to" picker. */
-  people = toSignal(this.employeeService.getEmployees(), { initialValue: [] });
+  readonly peopleList = loadable(() => this.employeeService.getEmployees());
+  people = computed(() => this.peopleList.value() ?? []);
 
   emailHint = signal('Format: name@acme.com');
 

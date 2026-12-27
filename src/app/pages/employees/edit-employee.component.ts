@@ -1,5 +1,6 @@
 import { Component, computed, inject, DestroyRef, OnInit, signal } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { loadable } from 'src/app/shared/functions/loadable';
 import { ReactiveFormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Employee } from 'src/app/infrastructure/types/employee';
@@ -39,6 +40,11 @@ import { EmployeeFormFieldsComponent, PRIVATE_CONTROLS, createEmployeeForm } fro
         }
 
         <app-employee-form-fields [form]="form" [people]="people()" [selfId]="employee.id" />
+        @if (peopleList.failed()) {
+          <div class="alert alert-error" role="alert">
+            The people for “Reports to” didn't load. <button class="link-btn" type="button" (click)="peopleList.retry()">Try again</button>
+          </div>
+        }
 
         @if (outOfScope()) {
           <p class="alert alert-error" role="alert">
@@ -82,7 +88,8 @@ export class EditEmployeeComponent implements OnInit {
 
   form = createEmployeeForm();
   /** For the "Reports to" picker. */
-  people = toSignal(this.employeeService.getEmployees(), { initialValue: [] });
+  readonly peopleList = loadable(() => this.employeeService.getEmployees());
+  people = computed(() => this.peopleList.value() ?? []);
   private readonly access = inject(AccessScope);
   /** True once the people list shows this person is outside the viewer's reporting line. */
   outOfScope = computed(() => this.people().length > 0 && !this.access.covers(this.people(), this.employee.id));

@@ -19,6 +19,7 @@ import {
 } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { MAX_COMMENT_LENGTH, TimeOffRequest } from 'src/app/infrastructure/types/time-off-request.type';
+import { loadable } from 'src/app/shared/functions/loadable';
 import { EmployeeService } from 'src/app/services/employee.service';
 import { PermissionsService } from 'src/app/services/permissions.service';
 import { AccessScope } from 'src/app/services/access-scope.service';
@@ -69,6 +70,11 @@ function endAfterStart(group: AbstractControl): ValidationErrors | null {
         }
       </div>
 
+      @if (failed()) {
+        <div class="alert alert-error" role="alert">
+          Time off didn't load. <button class="link-btn" type="button" (click)="retry()">Try again</button>
+        </div>
+      }
       @if (error()) {
         <p class="alert alert-error" role="alert">{{ error() }}</p>
       }
@@ -120,7 +126,7 @@ function endAfterStart(group: AbstractControl): ValidationErrors | null {
             }
           </div></div>
         } @else {
-          <p class="empty-state">Nobody is booked off in the next six weeks.</p>
+          <p class="empty-state">{{ notLoaded() || 'Nobody is booked off in the next six weeks.' }}</p>
         }
       </section>
 
@@ -393,7 +399,20 @@ export class TimeOffManagementComponent {
   /** The service filters by type; the timeline and tabs need every request. */
   allRequests = this.timeOffsService.requests;
 
-  employees = toSignal(this.employeeService.getEmployees(), { initialValue: [] });
+  private readonly people = loadable(() => this.employeeService.getEmployees());
+  employees = computed(() => this.people.value() ?? []);
+
+  failed = computed(() => this.timeOffsService.failed() || this.people.failed());
+  /** Said in place of "nothing here" until there is a list to say it about. */
+  notLoaded = computed(() => {
+    if (this.timeOffsService.loaded() && this.people.value()) return '';
+    return this.failed() ? "This didn't load." : 'Loading…';
+  });
+
+  retry() {
+    if (this.timeOffsService.failed()) this.timeOffsService.refresh();
+    if (this.people.failed()) this.people.retry();
+  }
 
   private readonly names = computed(
     () => new Map(this.employees().map((e) => [e.id, `${e.firstName} ${e.lastName}`])),
@@ -403,7 +422,7 @@ export class TimeOffManagementComponent {
     return this.names().get(employeeId) ?? `Employee #${employeeId}`;
   }
 
-  bars = computed(() => timelineBars(this.allRequests(), this.employees()));
+  bars = computed(() => (this.notLoaded() ? [] : timelineBars(this.allRequests(), this.employees())));
 
   private readonly byId = computed(() => new Map(this.employees().map((e) => [e.id, e])));
   /** Whose requests this viewer decides: everyone for HR, their reporting line for a lead. */
@@ -414,7 +433,8 @@ export class TimeOffManagementComponent {
 
   /** The requests this viewer decides, plus their own. Everyone else's stay on the calendar only. */
   private readonly rows = computed(() =>
-    this.allRequests()
+    // Clashes are worked out from both lists: with one missing, "no clashes" would be a guess.
+    (this.notLoaded() ? [] : this.allRequests())
       .filter((request) => this.decides(request.employeeId) || request.employeeId === this.ownId())
       .map((request) => {
         const { text, clash } = clashInfo(request, this.allRequests(), this.employees());
@@ -454,6 +474,7 @@ export class TimeOffManagementComponent {
   clearCount = computed(() => this.clearRequests().length);
 
   summary = computed(() => {
+    if (this.notLoaded()) return 'Who is out over the next six weeks.';
     const pending = this.rows().filter((row) => row.request.status === 'Pending');
     // Approvers are told what waits on them; their own request waits on someone else.
     const waiting = pending.filter((row) => row.decidable || !this.canApprove()).length;
@@ -469,6 +490,7 @@ export class TimeOffManagementComponent {
   });
 
   emptyMessage = computed(() => {
+    if (this.notLoaded()) return this.notLoaded();
     const yours = !this.canApprove();
     switch (this.status()) {
       case 'Pending':

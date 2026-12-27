@@ -1,5 +1,6 @@
 import { Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { loadable } from 'src/app/shared/functions/loadable';
 import { EMPTY, Subject, catchError, debounceTime, map, switchMap } from 'rxjs';
 import { RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -146,7 +147,9 @@ export class AuditLogComponent {
   employeeId = input<string>('');
 
   private readonly audit = inject(AuditService);
-  readonly people = toSignal(inject(EmployeeService).getEmployees(), { initialValue: [] });
+  private readonly employees = inject(EmployeeService);
+  private readonly peopleList = loadable(() => this.employees.getEmployees());
+  readonly people = computed(() => this.peopleList.value() ?? []);
   readonly actions = AUDIT_ACTIONS;
   readonly entities = Object.entries(AUDIT_ENTITY_LABELS).map(([value, label]) => ({ value, label })).sort((a, b) => a.label.localeCompare(b.label));
   readonly String = String;

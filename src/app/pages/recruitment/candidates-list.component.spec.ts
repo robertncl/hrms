@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { CandidatesListComponent } from './candidates-list.component';
 import { CandidateService } from 'src/app/services/candidate.service';
 import { EmployeeService } from 'src/app/services/employee.service';
@@ -155,5 +155,21 @@ describe('CandidatesListComponent', () => {
   it('should count candidates in play in the summary', () => {
     expect(fixture.debugElement.query(By.css('.page-header p')).nativeElement.textContent)
       .toContain('3 candidates in play');
+  });
+
+  it('should say when candidates did not load, and load them on another try', () => {
+    const getCandidates = spyOn(TestBed.inject(CandidateService), 'getCandidates');
+    getCandidates.and.returnValue(throwError(() => new Error('dropped')));
+    fixture = TestBed.createComponent(CandidatesListComponent);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[role="alert"]')!.textContent).toContain("Candidates didn't load.");
+    expect(el.textContent).not.toContain('Loading');
+    expect(el.textContent).not.toContain('No candidates');
+
+    getCandidates.and.returnValue(of(candidates));
+    el.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+    fixture.detectChanges();
+    expect(cardNames()).toContain('Jane Doe');
   });
 });

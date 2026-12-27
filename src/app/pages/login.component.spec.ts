@@ -140,4 +140,16 @@ describe('LoginComponent', () => {
     expect(component.credentials).toEqual({ email: 'lead@acme.com', password: 'demo' });
     expect(lead.getAttribute('aria-pressed')).toBe('true');
   });
+
+  it('should not blame the password when the request never got through', () => {
+    for (const failure of [new HttpErrorResponse({ status: 0 }), new TypeError('Failed to fetch dynamically imported module')]) {
+      mockAuthService.login.and.returnValue(throwError(() => failure));
+      component.useAccount('admin@acme.com');
+      component.submit();
+      fixture.detectChanges();
+      const alert = fixture.nativeElement.querySelector('[role="alert"]').textContent;
+      expect(alert).toContain("couldn't reach ACME People");
+      expect(alert).not.toContain('password');
+    }
+  });
 });

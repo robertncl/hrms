@@ -1,6 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { Component, Input, computed, inject, signal } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { loadable } from 'src/app/shared/functions/loadable';
 import { EmployeeService } from 'src/app/services/employee.service';
 import { CandidateWorkflow } from '../candidate-workflow';
 
@@ -51,7 +51,9 @@ import { CandidateWorkflow } from '../candidate-workflow';
 export class InterviewFeedbackComponent {
     @Input() candidateId!: number;
     readonly workflow = inject(CandidateWorkflow);
-    private readonly employees = toSignal(inject(EmployeeService).getEmployees(), { initialValue: [] });
+    private readonly employeeService = inject(EmployeeService);
+    private readonly employeeList = loadable(() => this.employeeService.getEmployees());
+    private readonly employees = computed(() => this.employeeList.value() ?? []);
     readonly scores = [1, 2, 3, 4, 5];
     rating = signal(0);
     feedback = signal('');

@@ -1,6 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { Component, ElementRef, computed, inject, input, linkedSignal, signal, viewChildren } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { loadable } from 'src/app/shared/functions/loadable';
 import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { Candidate } from 'src/app/infrastructure/types/candidate';
@@ -78,7 +78,11 @@ const ROLES = ['Developer', 'Designer', 'QA', 'Manager'];
       }
 
       <div id="hiring-panel" role="tabpanel" [attr.aria-labelledby]="'hiring-tab-' + view()">
-      @if (!loaded()) {
+      @if (pipeline.failed()) {
+        <div class="alert alert-error" role="alert">
+          Candidates didn't load. <button class="link-btn" type="button" (click)="pipeline.retry()">Try again</button>
+        </div>
+      } @else if (!loaded()) {
         <p class="loading">Loading candidates…</p>
       } @else if (view() === 'board') {
         <div class="board">
@@ -192,12 +196,14 @@ export class CandidatesListComponent {
   readonly views = [{ id: 'board', label: 'Board' }, { id: 'list', label: 'List' }] as const;
   private readonly viewTabs = viewChildren<ElementRef<HTMLButtonElement>>('viewTab');
 
-  private readonly result = toSignal(
+  readonly pipeline = loadable(() =>
     forkJoin({
       candidates: this.candidateService.getCandidates(),
       employees: this.employeeService.getEmployees(),
     }),
   );
+
+  private readonly result = this.pipeline.value;
 
   loaded = computed(() => this.result() !== undefined);
   private readonly employees = computed(() => this.result()?.employees ?? []);
@@ -238,6 +244,7 @@ export class CandidatesListComponent {
   });
 
   summary = computed(() => {
+    if (!this.loaded()) return 'Everyone being considered for a job.';
     const total = this.inPlay().length;
     if (!total) return 'No candidates in play.';
     const late = this.board()
