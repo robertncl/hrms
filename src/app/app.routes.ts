@@ -31,18 +31,21 @@ export const routes: Routes = [
       {
         path: 'dashboard',
         title: 'Dashboard',
+        data: { preload: true },
         loadComponent: () => {
           return import('./pages/dashboard.component').then((m) => m.DashboardComponent);
         },
       },
       {
         path: 'employees',
+        data: { preload: true },
         loadChildren: () => {
           return import('./pages/employees/employees.routes').then((m) => m.routes);
         },
       },
       {
         path: 'recruitment',
+        data: { preload: true },
         canActivate: [permissionGuard('ManageHiring', '/dashboard')],
         loadChildren: () => {
           return import('./pages/recruitment/recruitment.routes').then((m) => m.routes);
@@ -50,6 +53,7 @@ export const routes: Routes = [
       },
       {
         path: 'learning',
+        data: { preload: true },
         loadChildren: () => {
           return import('./pages/learning/learning.routes').then((m) => m.routes);
         },
@@ -102,6 +106,7 @@ export const routes: Routes = [
       },
       {
         path: 'work',
+        data: { preload: true },
         loadChildren: () => {
           return import('./pages/work/work.routes').then((m) => m.routes);
         },

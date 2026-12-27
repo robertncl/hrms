@@ -4,6 +4,7 @@ import { environment } from 'src/environments/environment';
 import { Router, RouterLink } from '@angular/router';
 import { finalize, switchMap } from 'rxjs';
 
+import { preloadDemoBackend } from '../demo/demo-interceptor';
 import { AuthService } from '../services/auth.service';
 import { failureMessage } from '../shared/functions/failure-message';
 import { AuthLayoutComponent } from '../shared/components/auth-layout.component';
@@ -74,6 +75,10 @@ export class RegistrationComponent {
   get passwordMismatch(): boolean {
     return this.credentials.confirmPassword.length > 0 &&
       this.credentials.password !== this.credentials.confirmPassword;
+  }
+
+  constructor() {
+    preloadDemoBackend();
   }
 
   submit() {

@@ -7,6 +7,7 @@ import { AuthService } from '../services/auth.service';
 import { failureMessage } from '../shared/functions/failure-message';
 import { AuthLayoutComponent } from '../shared/components/auth-layout.component';
 import { DEMO_ACCOUNTS, DEMO_PASSWORD } from '../demo/demo-accounts';
+import { preloadDemoBackend } from '../demo/demo-interceptor';
 import { environment } from 'src/environments/environment';
 
 @Component({
@@ -102,6 +103,10 @@ export class LoginComponent {
   error = signal('');
   readonly demoAccounts = environment.demo ? DEMO_ACCOUNTS : [];
   readonly demoPassword = DEMO_PASSWORD;
+
+  constructor() {
+    preloadDemoBackend();
+  }
 
   useAccount(email: string) {
     this.credentials = { email, password: DEMO_PASSWORD };
