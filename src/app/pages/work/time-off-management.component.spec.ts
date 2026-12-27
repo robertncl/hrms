@@ -5,7 +5,7 @@ import { TimeOffManagementComponent } from './time-off-management.component';
 import { TimeOffChange, TimeOffManagementService } from 'src/app/services/time-off-management.service';
 import { TimeOffRequest } from 'src/app/infrastructure/types/time-off-request.type';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { EmployeeService } from 'src/app/services/employee.service';
 import { AuthService } from 'src/app/services/auth.service';
 import { User } from 'src/app/infrastructure/types/user';
@@ -52,6 +52,8 @@ describe('TimeOffManagementComponent', () => {
     deleteRequest: jasmine.Spy;
     createRequest: jasmine.Spy;
     refresh: jasmine.Spy;
+    loaded: ReturnType<typeof signal<boolean>>;
+    failed: ReturnType<typeof signal<boolean>>;
     error: ReturnType<typeof signal<string>>;
     changes: ReturnType<typeof signal<TimeOffChange[]>>;
     beginChange: jasmine.Spy;
@@ -82,6 +84,8 @@ describe('TimeOffManagementComponent', () => {
       deleteRequest: jasmine.createSpy('deleteRequest'),
       createRequest: jasmine.createSpy('createRequest'),
       refresh: jasmine.createSpy('refresh'),
+      loaded: signal(true),
+      failed: signal(false),
       error: signal(''),
       changes: signal<TimeOffChange[]>([]),
       beginChange: jasmine.createSpy('beginChange'),
@@ -468,5 +472,29 @@ describe('TimeOffManagementComponent', () => {
 
       expect(bookable()).toEqual(['Choose a person', 'Olivia Lovelace', 'Ada Lovelace', 'Sam Lovelace']);
     });
+  });
+
+  it('should not say nothing is waiting when the list did not load', () => {
+    requestsSignal.set([]);
+    mockTimeOffsService.loaded.set(false);
+    mockTimeOffsService.failed.set(true);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[role="alert"]')!.textContent).toContain("Time off didn't load.");
+    expect(el.textContent).not.toContain('Nothing waiting');
+    expect(el.textContent).not.toContain('Nobody is booked off');
+
+    mockTimeOffsService.refresh.calls.reset();
+    el.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+    expect(mockTimeOffsService.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('should not offer to approve anything while the people list is missing, since clashes are unknown', () => {
+    spyOn(TestBed.inject(EmployeeService), 'getEmployees').and.returnValue(throwError(() => new Error('dropped')));
+    render('HR Administrator');
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[role="alert"]')!.textContent).toContain("Time off didn't load.");
+    expect(rows().length).toBe(0);
+    expect(el.textContent).not.toContain('with no clashes');
   });
 });

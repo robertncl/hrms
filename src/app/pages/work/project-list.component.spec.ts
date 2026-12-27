@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { IMAGE_LOADER } from '@angular/common';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { ProjectListComponent } from './project-list.component';
 import { ProjectService } from 'src/app/services/project.service';
 import { EmployeeService } from 'src/app/services/employee.service';
@@ -96,5 +96,20 @@ describe('ProjectListComponent', () => {
     fixture.detectChanges();
     expect(fixture.debugElement.nativeElement.querySelectorAll('.project').length).toBe(0);
     expect(fixture.debugElement.nativeElement.querySelector('.empty-state')).toBeTruthy();
+  });
+
+  it('should say when projects did not load, and load them on another try', () => {
+    mockProjectService.getProjects.and.returnValue(throwError(() => new Error('dropped')));
+    fixture = TestBed.createComponent(ProjectListComponent);
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[role="alert"]')!.textContent).toContain("Projects didn't load.");
+    expect(el.textContent).not.toContain('Loading');
+    expect(el.textContent).not.toContain('No projects yet');
+
+    mockProjectService.getProjects.and.returnValue(of(mockProjects));
+    el.querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+    fixture.detectChanges();
+    expect(el.querySelectorAll('.project').length).toBe(2);
   });
 });

@@ -8,7 +8,7 @@ import {
   linkedSignal,
   signal,
 } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { loadable } from 'src/app/shared/functions/loadable';
 import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { DEPARTMENTS, Employee } from 'src/app/infrastructure/types/employee';
@@ -37,7 +37,7 @@ const PAGE_SIZE = 12;
           <p>{{ summary() }}</p>
         </div>
         <div class="page-actions">
-          <button class="btn" type="button" (click)="exportCsv()">Export CSV</button>
+          <button class="btn" type="button" [disabled]="!loaded()" (click)="exportCsv()">Export CSV</button>
           @if (canAdd()) {
             <a class="btn btn-primary" routerLink="/employees/create">Add person</a>
           }
@@ -77,8 +77,12 @@ const PAGE_SIZE = 12;
       </div>
       </div>
 
-      <div id="people-panel" role="tabpanel" [attr.aria-labelledby]="'people-tab-' + (positionFilter() || 'all')" [class.table-wrap]="!compact()">
-        @if (compact()) {
+      <div id="people-panel" role="tabpanel" [attr.aria-labelledby]="'people-tab-' + (positionFilter() || 'all')" [class.table-wrap]="!compact() && !failed()">
+        @if (failed()) {
+          <div class="alert alert-error" role="alert">
+            People didn't load. <button class="link-btn" type="button" (click)="retry()">Try again</button>
+          </div>
+        } @else if (compact()) {
           <ul class="acme-list" role="list" aria-label="People">
             @for (employee of pageRows(); track employee.id) {
               <li>
@@ -234,13 +238,17 @@ export class EmployeeListComponent {
   awayOnly = signal(false);
   page = signal(0);
 
-  private readonly result = toSignal(
+  private readonly people = loadable(() =>
     forkJoin({
       employees: this.employeeService.getEmployees(),
       projects: this.projectService.getProjects(),
       requests: this.timeOffRequestService.getRequests(),
     }),
   );
+
+  private readonly result = this.people.value;
+  failed = this.people.failed;
+  retry = this.people.retry;
 
   employees = computed(() => this.result()?.employees ?? []);
   loaded = computed(() => this.result() !== undefined);
@@ -288,6 +296,7 @@ export class EmployeeListComponent {
 
   summary = computed(() => {
     const total = this.employees().length;
+    if (this.failed()) return 'Everyone who works here.';
     if (!total) return this.loaded() ? 'Nobody here yet.' : 'Loading people…';
     const away = this.employees().filter((e) => !e.isAvailable).length;
     const people = `${total} ${total === 1 ? 'person' : 'people'}`;

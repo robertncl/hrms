@@ -1,6 +1,6 @@
 import { NgOptimizedImage } from '@angular/common';
 import { Component, computed, inject } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { loadable } from 'src/app/shared/functions/loadable';
 import { RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { EmployeeService } from 'src/app/services/employee.service';
@@ -61,6 +61,10 @@ import { projectStaffing } from './project-staffing';
           } @empty {
             <p class="empty-state">No projects yet.</p>
           }
+        </div>
+      } @else if (staffing.failed()) {
+        <div class="alert alert-error" role="alert">
+          Projects didn't load. <button class="link-btn" type="button" (click)="staffing.retry()">Try again</button>
         </div>
       } @else {
         <p class="loading">Loading projects…</p>
@@ -136,12 +140,14 @@ export class ProjectListComponent {
   private readonly projectService = inject(ProjectService);
   private readonly employeeService = inject(EmployeeService);
 
-  private readonly result = toSignal(
+  readonly staffing = loadable(() =>
     forkJoin({
       projects: this.projectService.getProjects(),
       employees: this.employeeService.getEmployees(),
     }),
   );
+
+  private readonly result = this.staffing.value;
 
   loaded = computed(() => this.result() !== undefined);
 
@@ -156,6 +162,7 @@ export class ProjectListComponent {
   });
 
   summary = computed(() => {
+    if (!this.loaded()) return 'Who is working on what.';
     const projects = this.projects();
     if (!projects.length) return 'No projects yet.';
     const subs = projects.reduce((total, project) => total + project.subProjectNames.length, 0);

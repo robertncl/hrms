@@ -1,6 +1,6 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Observable, Subject, merge, of } from 'rxjs';
+import { EMPTY, Observable, Subject, merge, of } from 'rxjs';
 import { catchError, concatMap, map, switchMap, tap } from 'rxjs/operators';
 import { TimeOffRequestService } from './time-off-request.service';
 import { TimeOffRequest } from '../infrastructure/types/time-off-request.type';
@@ -21,6 +21,9 @@ export class TimeOffManagementService {
   rejectRequest$ = new Subject<TimeOffRequest>();
   createRequest$ = new Subject<Omit<TimeOffRequest, 'id' | 'status'>>();
   private readonly refresh$ = new Subject<void>();
+  /** Whether the list has loaded at least once, and whether the last try to load it failed. */
+  readonly loaded = signal(false);
+  readonly failed = signal(false);
   /** Why the last change was refused (over balance, outside your team…), or '' when it went through. */
   readonly error = signal('');
   /** Every change that has gone through since `beginChange()`. */
@@ -53,8 +56,17 @@ export class TimeOffManagementService {
       )
     ).pipe(
       switchMap(() => {
+        this.failed.set(false);
         return this.timeOffRequestService.getRequestsByType(
           this.selectedType()
+        ).pipe(
+          tap(() => this.loaded.set(true)),
+          // Swallowed, like a refused change: this service outlives the page,
+          // so a stream that ended here would stay dead until a reload.
+          catchError(() => {
+            this.failed.set(true);
+            return EMPTY;
+          })
         );
       }),
       // Pending requests first, then by start date.

@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { IMAGE_LOADER } from '@angular/common';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { EmployeeListComponent } from './employee-list.component';
 import { EmployeeService } from 'src/app/services/employee.service';
 import { ProjectService } from 'src/app/services/project.service';
@@ -56,6 +56,7 @@ describe('EmployeeListComponent', () => {
   };
 
   beforeEach(async () => {
+    mockEmployeeService.getEmployees.and.returnValue(of(mockEmployees));
     await TestBed.configureTestingModule({
       imports: [EmployeeListComponent, NoopAnimationsModule],
       providers: [
@@ -231,5 +232,18 @@ describe('EmployeeListComponent', () => {
       expect(rowControls()).toEqual([]);
       expect(el().textContent).toContain('Export CSV');
     });
+  });
+
+  it('should say when people did not load, and load them on another try', () => {
+    mockEmployeeService.getEmployees.and.returnValue(throwError(() => new Error('dropped')));
+    render('HR Administrator');
+    expect(el().querySelector('[role="alert"]')!.textContent).toContain("People didn't load.");
+    expect(el().textContent).not.toContain('Loading');
+
+    mockEmployeeService.getEmployees.and.returnValue(of(mockEmployees));
+    el().querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+    fixture.detectChanges();
+    expect(el().querySelector('[role="alert"]')).toBeNull();
+    expect(rowNames()).toEqual(['John Doe', 'Jane Smith']);
   });
 });

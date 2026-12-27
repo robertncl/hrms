@@ -1,10 +1,10 @@
 import { Component, inject, input, signal } from '@angular/core';
-import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { finalize } from 'rxjs';
 
 import { AuthService } from '../services/auth.service';
+import { failureMessage } from '../shared/functions/failure-message';
 import { AuthLayoutComponent } from '../shared/components/auth-layout.component';
 import { DEMO_ACCOUNTS, DEMO_PASSWORD } from '../demo/demo-accounts';
 import { environment } from 'src/environments/environment';
@@ -116,8 +116,7 @@ export class LoginComponent {
         finalize(() => this.submitting.set(false)),
       ).subscribe({
         next: () => this.router.navigateByUrl('/dashboard'),
-        error: (error: HttpErrorResponse) =>
-          this.error.set(error.error?.message ?? "That didn't work. Check the email and password and try again."),
+        error: (error: unknown) => this.error.set(failureMessage(error, "That didn't work. Check the email and password and try again.")),
       });
     }
   }

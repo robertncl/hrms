@@ -1,5 +1,5 @@
 import { Component, Input, computed, inject, signal } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { loadable } from 'src/app/shared/functions/loadable';
 import { EmployeeService } from 'src/app/services/employee.service';
 import { CandidateWorkflow } from '../candidate-workflow';
 import { daysFromToday } from 'src/app/shared/functions/dates';
@@ -26,6 +26,11 @@ import { daysFromToday } from 'src/app/shared/functions/dates';
             </select>
           </div>
         </div>
+        @if (employeeList.failed()) {
+          <div class="alert alert-error" role="alert">
+            Interviewers didn't load. <button class="link-btn" type="button" (click)="employeeList.retry()">Try again</button>
+          </div>
+        }
         <div class="stage-actions">
           <button class="btn" [disabled]="workflow.saving()" (click)="workflow.save({ status: 'Rejected' })">Reject</button>
           <button class="btn btn-primary" [disabled]="workflow.saving() || !date() || !interviewerId()" (click)="schedule()">
@@ -41,7 +46,9 @@ import { daysFromToday } from 'src/app/shared/functions/dates';
 export class InterviewPreparationComponent {
   @Input() candidateId!: number;
   readonly workflow = inject(CandidateWorkflow);
-  private readonly employees = toSignal(inject(EmployeeService).getEmployees(), { initialValue: [] });
+  private readonly employeeService = inject(EmployeeService);
+  readonly employeeList = loadable(() => this.employeeService.getEmployees());
+  private readonly employees = computed(() => this.employeeList.value() ?? []);
   readonly today = daysFromToday(0);
 
   // Senior people and leads run interviews.

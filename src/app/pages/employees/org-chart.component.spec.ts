@@ -1,7 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { signal } from '@angular/core';
-import { of } from 'rxjs';
+import { of, throwError } from 'rxjs';
 import { Employee } from 'src/app/infrastructure/types/employee';
 import { AuthService } from 'src/app/services/auth.service';
 import { EmployeeService } from 'src/app/services/employee.service';
@@ -121,5 +121,18 @@ describe('OrgChartComponent', () => {
     fixture.detectChanges();
     expect(outline()).toContain('    Henry Test');
     expect(el().querySelector('#org-4')!.classList).toContain('is-focus');
+  });
+
+  it('should say when the chart did not load, and load it on another try', () => {
+    const getEmployees = spyOn(TestBed.inject(EmployeeService), 'getEmployees');
+    getEmployees.and.returnValue(throwError(() => new Error('dropped')));
+    render();
+    expect(el().querySelector('[role="alert"]')!.textContent).toContain("The org chart didn't load.");
+    expect(el().textContent).not.toContain('Loading');
+
+    getEmployees.and.returnValue(of(people));
+    el().querySelector<HTMLButtonElement>('[role="alert"] button')!.click();
+    fixture.detectChanges();
+    expect(outline().length).toBe(people.length);
   });
 });

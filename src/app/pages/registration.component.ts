@@ -1,11 +1,11 @@
 import { Component, inject, signal } from '@angular/core';
-import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { environment } from 'src/environments/environment';
 import { Router, RouterLink } from '@angular/router';
 import { finalize, switchMap } from 'rxjs';
 
 import { AuthService } from '../services/auth.service';
+import { failureMessage } from '../shared/functions/failure-message';
 import { AuthLayoutComponent } from '../shared/components/auth-layout.component';
 
 @Component({
@@ -92,8 +92,7 @@ export class RegistrationComponent {
         finalize(() => this.submitting.set(false)),
       ).subscribe({
         next: () => this.router.navigateByUrl('/dashboard'),
-        error: (error: HttpErrorResponse) =>
-          this.error.set(error.error?.message ?? "That didn't work. Try again."),
+        error: (error: unknown) => this.error.set(failureMessage(error, "That didn't work. Try again.")),
       });
     }
   }

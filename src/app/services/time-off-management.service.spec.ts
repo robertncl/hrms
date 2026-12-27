@@ -212,4 +212,18 @@ describe('TimeOffManagementService', () => {
     inFlight[0].complete();
     expect(mockTimeOffRequestService.approveRequest.calls.allArgs()).toEqual([[1], [2]]);
   });
+
+  it('should survive a list that did not load, and load it on the next refresh', () => {
+    mockTimeOffRequestService.getRequestsByType.and.returnValue(throwError(() => new Error('dropped')));
+    TestBed.tick();
+    expect(service.requests()).toEqual([]);
+    expect(service.loaded()).toBeFalse();
+    expect(service.failed()).toBeTrue();
+
+    mockTimeOffRequestService.getRequestsByType.and.returnValue(of(mockRequests));
+    service.refresh();
+    expect(service.requests()).toEqual(mockRequests);
+    expect(service.loaded()).toBeTrue();
+    expect(service.failed()).toBeFalse();
+  });
 });

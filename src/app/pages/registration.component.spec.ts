@@ -2,7 +2,8 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { NoopAnimationsModule } from '@angular/platform-browser/animations';
 import { RegistrationComponent } from './registration.component';
 import { Router, provideRouter } from '@angular/router';
-import { BehaviorSubject, of } from 'rxjs';
+import { BehaviorSubject, of, throwError } from 'rxjs';
+import { HttpErrorResponse } from '@angular/common/http';
 import { AuthService } from '../services/auth.service';
 
 describe('RegistrationComponent', () => {
@@ -105,5 +106,12 @@ describe('RegistrationComponent', () => {
     component.credentials = { email: 'a@b.com', password: 'secret', confirmPassword: 'other' };
     component.submit();
     expect(mockAuthService.register).not.toHaveBeenCalled();
+  });
+
+  it('should say so when the request never got through', () => {
+    mockAuthService.register.and.returnValue(throwError(() => new HttpErrorResponse({ status: 0 })));
+    component.credentials = { email: 'new@acme.com', password: 'long-enough', confirmPassword: 'long-enough' };
+    component.submit();
+    expect(component.error()).toContain("couldn't reach ACME People");
   });
 });
