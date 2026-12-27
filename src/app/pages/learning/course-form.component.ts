@@ -61,7 +61,7 @@ const moduleControl = (title = '') => new FormControl(title, { nonNullable: true
             </div>
             <div class="field span-all">
               <label for="course-description">Description</label>
-              <textarea id="course-description" rows="3" formControlName="description"
+              <textarea id="course-description" rows="3" formControlName="description" maxlength="2000"
                 [attr.aria-invalid]="showError('description')" aria-describedby="course-description-error"></textarea>
               @if (showError('description')) {
                 <span id="course-description-error" class="error-msg">Describe what people will learn.</span>
@@ -84,7 +84,7 @@ const moduleControl = (title = '') => new FormControl(title, { nonNullable: true
               <div class="module-row">
                 <label class="visually-hidden" [for]="'course-module-' + i">Module {{ i + 1 }}</label>
                 <span class="module-number" aria-hidden="true">{{ i + 1 }}</span>
-                <input [id]="'course-module-' + i" type="text" [formControl]="module" placeholder="Module title"
+                <input [id]="'course-module-' + i" type="text" [formControl]="module" maxlength="200" placeholder="Module title"
                   [attr.aria-invalid]="module.touched && module.invalid" />
                 <button class="btn btn-sm btn-ghost" type="button" [disabled]="form.controls.modules.length === 1"
                   (click)="removeModule(i)">

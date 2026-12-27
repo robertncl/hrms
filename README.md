@@ -238,6 +238,8 @@ To point the app at a real API instead, set `demo: false` and `apiUrl` in `src/e
 - `/salary-changes` and `/stock-grants`, filterable by `employeeId`, return only the records the caller may see. `/pay-bands` and `/share-prices` are readable by everyone signed in.
 - `GET /leave-balances?employeeId=&year=`, which returns the allowance, days taken, days pending and days remaining per leave type. Without `employeeId` it returns everyone the caller may see: themselves, plus the people they approve time off for. `year` defaults to the current year.
 
+A record keeps only the fields its type has (`src/app/demo/stored-fields.ts`); anything else in a request is dropped. Courses, projects, enrollments, enrollment windows and benefit plans are checked whenever they are saved, and one that makes no sense gets a `4xx` saying why.
+
 Every data request needs a bearer token from login. `POST /api/auth/logout` ends that token's session, and a wrong password for the same address five times in a row gets a `429` for the next five minutes.
 
 ## Development server

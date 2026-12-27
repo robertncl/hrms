@@ -152,6 +152,19 @@ export function totalMonthly(costs: MonthlyCost[]): MonthlyCost {
   return costs.reduce((sum, c) => ({ employee: sum.employee + c.employee, employer: sum.employer + c.employer }), { employee: 0, employer: 0 });
 }
 
+/** Why a plan can't be saved, or null. */
+export function planProblem(plan: Partial<Record<keyof BenefitPlan, unknown>>): string | null {
+  const isText = (value: unknown, max: number) => typeof value === 'string' && !!value.trim() && value.length <= max;
+  const isTerms = (value: unknown) => typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (!BENEFIT_CATEGORIES.includes(plan.category as BenefitPlan['category'])) return 'Choose one of the benefit categories.';
+  if (!isText(plan.name, 80)) return 'Name the plan (up to 80 characters).';
+  if (!isText(plan.summary, 500)) return 'Describe the plan (up to 500 characters).';
+  if (!isText(plan.provider, 80)) return 'Name the provider (up to 80 characters).';
+  // A pension is a share of salary; everything else has monthly prices.
+  if (!isTerms(plan.category === 'Pension' ? plan.pension : plan.monthly)) return 'Set what the plan costs.';
+  return null;
+}
+
 /** Why an enrollment window can't be saved, or null. */
 export function windowProblem(w: Partial<Record<keyof EnrollmentWindow, unknown>>): string | null {
   if (typeof w.name !== 'string' || !w.name.trim() || w.name.length > 80) return 'Name the window (up to 80 characters).';

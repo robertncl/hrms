@@ -18,7 +18,7 @@ import {
   Validators,
 } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { TimeOffRequest } from 'src/app/infrastructure/types/time-off-request.type';
+import { MAX_COMMENT_LENGTH, TimeOffRequest } from 'src/app/infrastructure/types/time-off-request.type';
 import { EmployeeService } from 'src/app/services/employee.service';
 import { PermissionsService } from 'src/app/services/permissions.service';
 import { AccessScope } from 'src/app/services/access-scope.service';
@@ -237,7 +237,7 @@ function endAfterStart(group: AbstractControl): ValidationErrors | null {
           </div>
           <div class="field span-all">
             <label for="request-comment">Comment <span class="acme-label__optional">(optional)</span></label>
-            <textarea id="request-comment" formControlName="comment" rows="3"></textarea>
+            <textarea id="request-comment" formControlName="comment" rows="3" [maxLength]="maxComment"></textarea>
           </div>
         </div>
         @if (preview(); as preview) {
@@ -359,6 +359,7 @@ export class TimeOffManagementComponent {
   private readonly statusTabs = viewChildren<ElementRef<HTMLButtonElement>>('statusTab');
 
   readonly requestTypes = REQUEST_TYPES;
+  readonly maxComment = MAX_COMMENT_LENGTH;
   readonly weeks = timelineWeeks();
   readonly todayAt = signal(todayFraction());
   readonly today = formatDay(daysFromToday(0));

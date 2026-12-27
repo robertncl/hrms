@@ -1,5 +1,8 @@
-export type CourseCategory = 'Onboarding' | 'Compliance' | 'Technical' | 'Leadership' | 'Soft skills';
-export type CourseFormat = 'Self-paced' | 'Video' | 'Workshop';
+export const COURSE_CATEGORIES = ['Onboarding', 'Compliance', 'Technical', 'Leadership', 'Soft skills'] as const;
+export type CourseCategory = (typeof COURSE_CATEGORIES)[number];
+
+export const COURSE_FORMATS = ['Self-paced', 'Video', 'Workshop'] as const;
+export type CourseFormat = (typeof COURSE_FORMATS)[number];
 
 export type Course = {
   id: number;
