@@ -11,8 +11,10 @@ import { Observable, mergeMap, of, throwError, timer } from 'rxjs';
 import { CONFIDENTIAL_EMPLOYEE_FIELDS, Employee, PRIVATE_EMPLOYEE_FIELDS } from '../infrastructure/types/employee';
 import { Enrollment } from '../infrastructure/types/course';
 import { Permissions } from '../infrastructure/types/permissions';
-import { TIME_OFF_STATUSES, TIME_OFF_TYPES, TimeOffRequest } from '../infrastructure/types/time-off-request.type';
-import { EMPLOYEE_FIELDS, employeeProblem } from '../shared/functions/employees';
+import { MAX_COMMENT_LENGTH, TIME_OFF_STATUSES, TIME_OFF_TYPES, TimeOffRequest } from '../infrastructure/types/time-off-request.type';
+import { employeeProblem } from '../shared/functions/employees';
+import { courseProblem } from '../shared/functions/courses';
+import { projectProblem } from '../shared/functions/projects';
 import { inScope, reportingLine, scopeOf } from '../shared/functions/org';
 import { dateRangeProblem, leaveBalances, leaveProblem, workingDays } from '../shared/functions/leave';
 import { PAY_CHANGE_STATUSES, PAY_CURRENCIES, PayBand, SalaryChange } from '../infrastructure/types/compensation';
@@ -34,11 +36,12 @@ import { documentProblem, formatBytes, safeFileName } from '../shared/functions/
 import { StoredDocument } from './demo-documents';
 import { StoredSurvey } from './demo-surveys';
 import { BenefitElection, EnrollmentWindow, LIFE_EVENTS, SpecialEnrollment } from '../infrastructure/types/benefits';
-import { changeWindow, electionProblem, windowProblem } from '../shared/functions/benefits';
+import { changeWindow, electionProblem, planProblem, windowProblem } from '../shared/functions/benefits';
 import { currencyFor } from '../shared/functions/pay';
 import { firstOfNextMonth, isIsoDate, toIsoDate } from '../shared/functions/dates';
 import { Survey } from '../infrastructure/types/survey';
 import { hashPassword, sha256, verifyPassword } from './password-hash';
+import { keepStoredFields } from './stored-fields';
 import { answersProblem, effectiveStatus, inAudience, shuffled, surveyProblem, surveyResults } from '../shared/functions/surveys';
 import {
     DEMO_ACCOUNTS,
@@ -503,6 +506,8 @@ export class DemoBackend {
                 const proposing = method === 'POST';
                 const withdrawing = method === 'DELETE' && row?.['status'] === 'Pending';
                 if (proposing || withdrawing) return need('ViewCompensation') ?? covered();
+                // Refused the same way whether the record is theirs to see, someone else's or missing.
+                if (method === 'DELETE') return need('ViewCompensation') ?? covered() ?? forbidden('ManageCompensation');
                 return forbidden('ManageCompensation');
             }
             case 'stock-grants':
@@ -806,7 +811,8 @@ export class DemoBackend {
 
     /**
      * Whether a request makes sense at all, whatever its balance: a known
-     * type and status, and real dates no more than a year apart.
+     * type and status, a comment of a sensible length, and real dates no more
+     * than a year apart.
      */
     private timeOffShapeRefusal(request: Partial<Record<keyof TimeOffRequest, unknown>>): Result | null {
         if (!TIME_OFF_TYPES.includes(request.type as TimeOffRequest['type'])) {
@@ -814,6 +820,10 @@ export class DemoBackend {
         }
         if (request.status !== undefined && !TIME_OFF_STATUSES.includes(request.status as TimeOffRequest['status'])) {
             return fail(400, 'Unknown status');
+        }
+        const comment = request.comment ?? '';
+        if (typeof comment !== 'string' || comment.length > MAX_COMMENT_LENGTH) {
+            return fail(422, `Keep the comment under ${MAX_COMMENT_LENGTH} characters.`);
         }
         const range = dateRangeProblem(request.startDate, request.endDate);
         return range ? fail(422, range) : null;
@@ -870,8 +880,10 @@ export class DemoBackend {
                     for (const key of Object.keys(created)) {
                         if (created[key] === undefined) delete created[key];
                     }
+                    keepStoredFields(collection, created);
                     if (collection === 'goals') Object.assign(created, settleGoal(created as unknown as { progress: number; status: 'Done' }));
                     const rejection = this.validateCreate(collection, body) ?? this.validateEmployee(collection, created)
+                        ?? this.validateCatalog(collection, created)
                         ?? this.validatePay(collection, created)
                         ?? this.validatePerformance(collection, created) ?? this.validateJourney(collection, created)
                         ?? this.validateDocument(collection, created)
@@ -930,6 +942,7 @@ export class DemoBackend {
                 const next = (req.method === 'PATCH'
                     ? { ...rows[index], ...body, id: rows[index].id }
                     : { ...body, id: rows[index].id }) as Row;
+                keepStoredFields(collection, next);
                 // Approved leave has to fit the balance: check it on approval, and
                 // again whenever an approved request changes what it costs.
                 const before = rows[index];
@@ -949,13 +962,16 @@ export class DemoBackend {
                 // Any change to a request's dates, type, person or status has to make sense,
                 // even while it's pending and its balance isn't checked yet.
                 const reshaped = collection === 'time-off-requests'
-                    && [...LEAVE_COST_FIELDS, 'status' as const].some(field => next[field] !== before[field]);
+                    && [...LEAVE_COST_FIELDS, 'status' as const, 'comment' as const].some(field => next[field] !== before[field]);
                 const refused = (reshaped ? this.timeOffShapeRefusal(next) : null)
                     ?? (checkBalance ? this.leaveRefusal(next as unknown as TimeOffRequest, true) : null)
                     ?? this.validateEmployee(collection, next, before)
+                    ?? this.validateCatalog(collection, next)
+                    ?? this.validateEnrollment(collection, next, before)
                     ?? this.validatePay(collection, next, before)
                     ?? this.validatePerformance(collection, next, before)
                     ?? this.validateJourney(collection, next, before)
+                    ?? this.validateBenefits(collection, next, account)
                     ?? (collection === 'surveys' ? this.validateSurvey(next) : null);
                 if (refused) {
                     return refused;
@@ -1143,8 +1159,12 @@ export class DemoBackend {
             const problem = windowProblem(row);
             if (problem) return fail(422, problem);
             const window = row as unknown as EnrollmentWindow;
-            const overlaps = this.db['enrollment-windows'].some(w => w.opensAt <= window.closesAt && window.opensAt <= w.closesAt);
+            const overlaps = this.db['enrollment-windows'].some(w => w.id !== window.id && w.opensAt <= window.closesAt && window.opensAt <= w.closesAt);
             return overlaps ? fail(409, 'That overlaps another enrollment window.') : null;
+        }
+        if (collection === 'benefit-plans') {
+            const problem = planProblem(row);
+            return problem ? fail(422, problem) : null;
         }
         if (collection === 'special-enrollments') {
             const special = row as unknown as SpecialEnrollment;
@@ -1297,10 +1317,11 @@ export class DemoBackend {
             return ok(structuredClone(task));
         }
         if (!runsJourneys) return forbidden('ManageJourneys');
-        const next = { ...task, ...body, id: task.id, journeyId: task.journeyId, employeeId: task.employeeId } as Row;
-        const problem = taskProblem(next);
+        // Only what the task is. Who did it and when is recorded by ticking it, above.
+        const changes = Object.fromEntries(Object.entries(body).filter(([key]) => ['title', 'owner', 'dueDate'].includes(key)));
+        const problem = taskProblem({ ...task, ...changes });
         if (problem) return fail(422, problem);
-        Object.assign(task, next);
+        Object.assign(task, changes);
         return ok(structuredClone(task));
     }
 
@@ -1760,42 +1781,43 @@ export class DemoBackend {
     }
 
     private validateCreate(collection: Collection, body: Record<string, unknown>): Result | null {
-        if (collection === 'enrollments') {
-            if (!this.db.courses.some(c => c.id === body['courseId'])) {
-                return fail(400, 'Unknown course');
-            }
-            if (this.db.enrollments.some(e => e.courseId === body['courseId'] && e.employeeId === body['employeeId'])) {
-                return fail(409, 'This employee is already enrolled in the course');
-            }
-        }
         if (collection === 'time-off-requests') {
             return this.leaveRefusal(body as unknown as TimeOffRequest);
+        }
+        return this.validateEnrollment(collection, body);
+    }
+
+    /** A real course, a real person, and one enrollment for the two of them. `before` is set for updates. */
+    private validateEnrollment(collection: Collection, row: Record<string, unknown>, before?: Row): Result | null {
+        if (collection !== 'enrollments') return null;
+        if (!this.db.courses.some(c => c.id === row['courseId'])) {
+            return fail(400, 'Unknown course');
+        }
+        if (!this.db.employees.some(e => e.id === row['employeeId'])) {
+            return fail(400, 'Unknown employee');
+        }
+        if (row['dueDate'] !== undefined && row['dueDate'] !== null && !isIsoDate(row['dueDate'])) {
+            return fail(422, 'Pick a real due date.');
+        }
+        if (this.db.enrollments.some(e => e.id !== before?.id && e.courseId === row['courseId'] && e.employeeId === row['employeeId'])) {
+            return fail(409, 'This employee is already enrolled in the course');
         }
         return null;
     }
 
+    /** Courses and projects, as they would be saved. Other people's pages are worked out from their lists, so a bad one would break those too. */
+    private validateCatalog(collection: Collection, row: Row): Result | null {
+        const problem = collection === 'courses' ? courseProblem(row)
+            : collection === 'projects' ? projectProblem(row, this.db.employees, this.db.projects) : null;
+        return problem ? fail(422, problem) : null;
+    }
+
     /** Keeps stored rows consistent: enrollment progress stays in range and completion is dated. */
     private normalize(collection: Collection, row: Row): Row {
-        if (collection === 'courses') {
-            // Worked out for each reader, never stored.
-            delete row['enrolledCount'];
-            delete row['completedCount'];
-            return row;
-        }
-        if (collection !== 'enrollments') {
-            if (collection === 'employees') {
-                for (const key of Object.keys(row)) {
-                    if (!EMPLOYEE_FIELDS.includes(key as keyof Employee)) delete row[key];
-                }
-            }
-            return row;
-        }
+        if (collection !== 'enrollments') return row;
         const enrollment = row as unknown as StoredEnrollment & Row;
         const total = this.moduleCount(enrollment.courseId);
         enrollment.completedModules = Math.min(Math.max(Math.round(Number(enrollment.completedModules) || 0), 0), total);
-        // Derived fields are never stored.
-        delete (enrollment as Partial<Enrollment>).status;
-        delete (enrollment as Partial<Enrollment>).progress;
         if (enrollment.completedModules >= total) {
             enrollment.completedAt ??= daysFromToday(0);
         } else {
