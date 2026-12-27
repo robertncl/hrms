@@ -692,11 +692,12 @@ export class EmployeeDetailsComponent implements OnInit {
     });
   }
 
-  /** "Available today.", or "Away: vacation until 19 Oct." */
+  /** "Available today.", "Away: vacation until 19 Oct.", or "Away until 19 Oct." when the reason isn't shared. */
   availability(): string {
     if (this.employee.isAvailable) return 'Available today.';
     const reason = this.away()[this.employee.id];
-    return reason ? `Away: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}.` : 'Away today.';
+    if (!reason) return 'Away today.';
+    return reason.startsWith('Away') ? `${reason}.` : `Away: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}.`;
   }
 
   /** "Finished 3 Oct", "Due 20 Oct", or "No due date". */

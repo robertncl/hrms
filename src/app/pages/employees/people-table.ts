@@ -22,7 +22,7 @@ function formatDay(date: string): string {
 
 /**
  * "Vacation until 20 Oct" for anyone with an approved absence covering today,
- * so the list says why somebody is away rather than just that they are.
+ * or "Away until 20 Oct" where the viewer isn't told why.
  */
 export function awayLabels(requests: TimeOffRequest[], today = new Date()): Record<number, string> {
   const month = String(today.getMonth() + 1).padStart(2, '0');

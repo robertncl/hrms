@@ -179,7 +179,8 @@ export class ProjectDetailsComponent implements OnChanges {
       // type lowercases, never the date.
       const [type, date] = detail.split(' until ');
       const phrase = date ? `${type.toLowerCase()} until ${date}` : type.toLowerCase();
-      return `${member.name.split(' ')[0]} is on ${phrase}`;
+      // "Away until 20 Oct" where the viewer isn't told why.
+      return `${member.name.split(' ')[0]} is ${type === 'Away' ? '' : 'on '}${phrase}`;
     });
     return `${parts.join('. ')}.`;
   });

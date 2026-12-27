@@ -252,6 +252,16 @@ describe('DashboardComponent', () => {
     expect(alert.textContent).toContain('First2 Last2 (sick leave until');
   });
 
+  it('should say only who is out and until when to someone who is not told why', () => {
+    mockTimeOffRequestService.getRequests.and.returnValue(of(requests.map(({ type: _, ...request }) => request)));
+    TestBed.inject(HomeDataService).refresh();
+    fixture.detectChanges();
+    const alert = fixture.nativeElement.querySelector('.acme-alert') as HTMLElement;
+    expect(alert.textContent).toContain('1 person is out today');
+    expect(alert.textContent).toMatch(/First2 Last2 \(until \d+ \w+\)/);
+    expect(fixture.nativeElement.querySelector('.timeline.week').textContent).not.toMatch(/vacation|sick/i);
+  });
+
   it('should show who is out next week, marking what is still pending', () => {
     const bars = fixture.nativeElement.querySelectorAll('.timeline.week .t-bar');
     expect(bars.length).toBe(1);

@@ -112,7 +112,17 @@ describe('ProjectDetailsComponent', () => {
 
     const callout = fixture.debugElement.nativeElement.querySelector('.callout-danger');
     expect(callout.textContent).toContain('1 of 2 away right now');
-    expect(callout.textContent).toContain('Alan');
+    expect(callout.textContent).toContain('Alan is on vacation until 31 Dec.');
+  });
+
+  it('should read naturally for someone who is not told why they are away', () => {
+    const [{ type: _, ...untold }] = requests;
+    spyOn(TestBed.inject(TimeOffRequestService), 'getRequests').and.returnValue(of([untold]));
+    fixture.componentRef.setInput('id', 1);
+    fixture.detectChanges();
+    const text = fixture.nativeElement.textContent;
+    expect(text).toContain('Alan is away until 31 Dec.');
+    expect(text).not.toMatch(/vacation|on away/i);
   });
 
   it('should list each sub-project by name', () => {

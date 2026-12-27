@@ -1,8 +1,6 @@
 import { Employee } from 'src/app/infrastructure/types/employee';
-import { TimeOffRequest } from 'src/app/infrastructure/types/time-off-request.type';
+import { LeaveType, TimeOffRequest } from 'src/app/infrastructure/types/time-off-request.type';
 import { isIsoDate, toIsoDate } from './dates';
-
-export type LeaveType = TimeOffRequest['type'];
 
 /**
  * Working days a year per leave type. Types not listed (maternity and
@@ -178,7 +176,7 @@ const label = (type: LeaveType) => (type === 'Other' ? 'personal leave' : type.t
 export function leaveProblem(
   employee: Person,
   requests: TimeOffRequest[],
-  request: Pick<TimeOffRequest, 'type' | 'startDate' | 'endDate'> & { id?: number },
+  request: Pick<TimeOffRequest, 'startDate' | 'endDate'> & { type: LeaveType; id?: number },
 ): string | null {
   const range = dateRangeProblem(request.startDate, request.endDate);
   if (range) return range;

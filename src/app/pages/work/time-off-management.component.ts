@@ -18,7 +18,7 @@ import {
   Validators,
 } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { MAX_COMMENT_LENGTH, TimeOffRequest } from 'src/app/infrastructure/types/time-off-request.type';
+import { LeaveType, MAX_COMMENT_LENGTH, TimeOffRequest } from 'src/app/infrastructure/types/time-off-request.type';
 import { loadable } from 'src/app/shared/functions/loadable';
 import { EmployeeService } from 'src/app/services/employee.service';
 import { PermissionsService } from 'src/app/services/permissions.service';
@@ -39,7 +39,7 @@ import { absenceType, clashInfo, formatDay, formatRange } from 'src/app/shared/f
 import { daysFromToday } from 'src/app/shared/functions/dates';
 import { timelineBars, timelineWeeks, todayFraction } from './absence-timeline';
 
-const REQUEST_TYPES: TimeOffRequest['type'][] = [
+const REQUEST_TYPES: LeaveType[] = [
   'Vacation',
   'Sick Leave',
   'Maternity Leave',
@@ -505,7 +505,7 @@ export class TimeOffManagementComponent {
   newRequestForm = new FormGroup(
     {
       employeeId: new FormControl<number | null>(null, Validators.required),
-      type: new FormControl<TimeOffRequest['type']>('Vacation', { nonNullable: true }),
+      type: new FormControl<LeaveType>('Vacation', { nonNullable: true }),
       startDate: new FormControl('', { nonNullable: true, validators: Validators.required }),
       endDate: new FormControl('', { nonNullable: true, validators: Validators.required }),
       comment: new FormControl('', { nonNullable: true }),

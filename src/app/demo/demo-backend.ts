@@ -11,7 +11,7 @@ import { Observable, mergeMap, of, throwError, timer } from 'rxjs';
 import { CONFIDENTIAL_EMPLOYEE_FIELDS, Employee, PRIVATE_EMPLOYEE_FIELDS } from '../infrastructure/types/employee';
 import { Enrollment } from '../infrastructure/types/course';
 import { Permissions } from '../infrastructure/types/permissions';
-import { MAX_COMMENT_LENGTH, TIME_OFF_STATUSES, TIME_OFF_TYPES, TimeOffRequest } from '../infrastructure/types/time-off-request.type';
+import { LeaveType, MAX_COMMENT_LENGTH, TIME_OFF_STATUSES, TIME_OFF_TYPES, TimeOffRequest } from '../infrastructure/types/time-off-request.type';
 import { employeeProblem } from '../shared/functions/employees';
 import { courseProblem } from '../shared/functions/courses';
 import { projectProblem } from '../shared/functions/projects';
@@ -214,6 +214,9 @@ function session(account: DemoAccount) {
  * (`/employees`, `/employees/:id`, `?firstName_like=`) plus `/api/auth/*`,
  * and persists every change to localStorage until `reset()` is called.
  */
+/** What a request is checked on when it is booked or approved. In here it always has its type. */
+type LeaveBooking = Pick<TimeOffRequest, 'employeeId' | 'startDate' | 'endDate'> & { type: LeaveType; id?: number };
+
 /** What decides how much leave a request uses. */
 const LEAVE_COST_FIELDS = ['employeeId', 'type', 'startDate', 'endDate'] as const;
 
@@ -840,7 +843,7 @@ export class DemoBackend {
      * but one already on file can still be approved: it uses nothing.
      */
     private leaveRefusal(
-        request: Pick<TimeOffRequest, 'employeeId' | 'type' | 'startDate' | 'endDate'> & { id?: number },
+        request: LeaveBooking,
         approving = false,
     ): Result | null {
         const person = this.db.employees.find(e => e.id === request.employeeId);
@@ -864,7 +867,7 @@ export class DemoBackend {
      * than a year apart.
      */
     private timeOffShapeRefusal(request: Partial<Record<keyof TimeOffRequest, unknown>>): Result | null {
-        if (!TIME_OFF_TYPES.includes(request.type as TimeOffRequest['type'])) {
+        if (!TIME_OFF_TYPES.includes(request.type as LeaveType)) {
             return fail(400, 'Unknown type of leave');
         }
         if (request.status !== undefined && !TIME_OFF_STATUSES.includes(request.status as TimeOffRequest['status'])) {
@@ -1013,7 +1016,7 @@ export class DemoBackend {
                 const reshaped = collection === 'time-off-requests'
                     && [...LEAVE_COST_FIELDS, 'status' as const, 'comment' as const].some(field => next[field] !== before[field]);
                 const refused = (reshaped ? this.timeOffShapeRefusal(next) : null)
-                    ?? (checkBalance ? this.leaveRefusal(next as unknown as TimeOffRequest, true) : null)
+                    ?? (checkBalance ? this.leaveRefusal(next as unknown as LeaveBooking, true) : null)
                     ?? this.validateEmployee(collection, next, before)
                     ?? this.validateCatalog(collection, next)
                     ?? this.validateEnrollment(collection, next, before)
@@ -1073,9 +1076,10 @@ export class DemoBackend {
             };
         }
         if (collection === 'time-off-requests' && !this.decidesLeave(account, row['employeeId'])) {
-            // A comment is often the reason ("hospital appointment"): it is for the
-            // person and whoever approves their leave, not the whole company.
-            const { comment: _, ...request } = row;
+            // Why someone is away can be about their health or family, whether the
+            // type says it or the comment does. It is for them and whoever approves
+            // their leave; the rest of the company sees that they are away, and when.
+            const { type: _type, comment: _comment, ...request } = row;
             return structuredClone(request);
         }
         if (collection === 'documents') {
@@ -1831,7 +1835,7 @@ export class DemoBackend {
 
     private validateCreate(collection: Collection, body: Record<string, unknown>): Result | null {
         if (collection === 'time-off-requests') {
-            return this.leaveRefusal(body as unknown as TimeOffRequest);
+            return this.leaveRefusal(body as unknown as LeaveBooking);
         }
         return this.validateEnrollment(collection, body);
     }

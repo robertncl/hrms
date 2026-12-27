@@ -1,5 +1,5 @@
 import { Employee } from 'src/app/infrastructure/types/employee';
-import { csvCell, toCsv } from './people-table';
+import { awayLabels, csvCell, toCsv } from './people-table';
 
 describe('people table CSV', () => {
   it('should leave ordinary values untouched', () => {
@@ -38,5 +38,18 @@ describe('people table CSV', () => {
 
     expect(header).toBe('Name,Email,Job title,Department,Role,Level,Location,Status,Projects');
     expect(row).toBe('Ada Lovelace,ada@acme.com,Head of Engineering,Engineering,Developer,Lead,London,In today,Hadron');
+  });
+});
+
+describe('awayLabels', () => {
+  const today = new Date(2026, 9, 14);
+  const absence = { id: 1, employeeId: 4, startDate: '2026-10-12', endDate: '2026-10-20', status: 'Approved' as const };
+
+  it('should say why someone is away to a viewer who was sent the reason', () => {
+    expect(awayLabels([{ ...absence, type: 'Sick Leave' }], today)).toEqual({ 4: 'Sick leave until 20 Oct' });
+  });
+
+  it('should only say until when to everyone else', () => {
+    expect(awayLabels([absence], today)).toEqual({ 4: 'Away until 20 Oct' });
   });
 });
