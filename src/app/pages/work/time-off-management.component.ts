@@ -107,7 +107,7 @@ function endAfterStart(group: AbstractControl): ValidationErrors | null {
         </div>
 
         @if (bars().length) {
-          <div class="scroller"><div class="timeline six" [style.--t-today]="todayAt()">
+          <div class="scroller" role="region" aria-label="Time off over the next six weeks" tabindex="0"><div class="timeline six" [style.--t-today]="todayAt()">
             <span class="t-today" aria-hidden="true"></span>
             <span></span>
             @for (week of weeks; track week.label) {

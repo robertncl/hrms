@@ -97,7 +97,7 @@ import { GoalListComponent } from './goal-list.component';
                     </div>
                     @if (row.review) {
                       <span class="badge" [class.badge-selected]="row.yourMove">{{ row.review.stage }}</span>
-                      <a class="btn btn-sm" [class.btn-primary]="row.yourMove" [routerLink]="['/performance/reviews', row.review.id]">
+                      <a class="btn btn-sm" [routerLink]="['/performance/reviews', row.review.id]">
                         {{ row.yourMove ? 'Write review' : 'Open' }}<span class="visually-hidden"> for {{ row.name }}</span>
                       </a>
                     } @else {
@@ -137,7 +137,7 @@ import { GoalListComponent } from './goal-list.component';
                 <span class="muted small">{{ distributionCycle()?.name }} · {{ ratedCount() }} shared</span>
               </div>
               <app-bar-list [items]="distribution()" label="Shared reviews by rating" />
-              <p class="muted small">Use it to calibrate: a cycle where most people land on one rating says more about the scale than the people.</p>
+              <p class="muted small hint-below">Use it to calibrate: a cycle where most people land on one rating says more about the scale than the people.</p>
             </section>
           </div>
         }
@@ -185,6 +185,7 @@ import { GoalListComponent } from './goal-list.component';
     </div>
   `,
   styles: `
+    .hint-below { margin-top: var(--acme-space-4); }
     .reviews { list-style: none; margin: 0; padding: 0; display: grid; }
     .reviews li {
       display: flex; align-items: center; justify-content: space-between; gap: var(--acme-space-3);

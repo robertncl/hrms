@@ -795,8 +795,15 @@ table.data-table {
   white-space: nowrap;
 }
 
+/* A row's heading names it, like the first cell of any other table: ink, not a column label. */
+.data-table tbody th {
+  padding-block: var(--acme-space-3);
+  color: var(--acme-color-text);
+  font-size: var(--acme-text-sm);
+}
+
 .data-table tbody tr { transition: background-color var(--acme-duration-fast) var(--acme-ease-out); }
-.data-table tbody tr:last-child td { border-bottom: 0; }
+.data-table tbody tr:last-child :is(th, td) { border-bottom: 0; }
 .data-table tbody tr:hover { background: var(--acme-color-surface); }
 
 .data-table .actions {
@@ -1169,6 +1176,7 @@ dialog > p { margin-bottom: var(--acme-space-4); font-size: var(--acme-text-sm);
   .data-table.stack,
   .data-table.stack tbody,
   .data-table.stack tr,
+  .data-table.stack tbody th,
   .data-table.stack td {
     display: block;
     width: 100%;
@@ -1178,10 +1186,12 @@ dialog > p { margin-bottom: var(--acme-space-4); font-size: var(--acme-text-sm);
     border-bottom: 1px solid var(--app-hairline);
   }
   .data-table.stack tbody tr:last-child { border-bottom: 0; }
+  .data-table.stack tbody th,
   .data-table.stack td {
     padding: 0.125rem 0;
     border: 0;
   }
+  .data-table.stack tbody th { font-weight: 600; }
   .data-table.stack td[data-label]::before {
     content: attr(data-label) ': ';
     color: var(--acme-color-text-muted);
@@ -1194,6 +1204,15 @@ dialog > p { margin-bottom: var(--acme-space-4); font-size: var(--acme-text-sm);
   .data-table.stack .person { margin-bottom: var(--acme-space-1); }
 }
 
+/* Names that open a record are the size of their text; a fingertip needs 24px (WCAG 2.5.8). */
+@media (pointer: coarse) {
+  .row-body > a,
+  .person a {
+    display: inline-block;
+    padding-block: 2px;
+  }
+}
+
 @media (max-width: 639.98px) {
   .page { padding-block: var(--acme-space-5) var(--acme-space-10); }
   h1 { font-size: var(--acme-text-2xl); }
@@ -1204,8 +1223,12 @@ dialog > p { margin-bottom: var(--acme-space-4); font-size: var(--acme-text-sm);
     padding-inline: var(--acme-space-4);
   }
   .row-item > .row-actions { grid-column: 1 / -1; justify-content: flex-start; }
+  /* A filter row is a column of full-width fields; short ones share a line. */
+  .toolbar .input { flex: 1 1 100%; }
+  .toolbar select.input { flex: 1 1 9rem; }
   .rows-footer,
   .table-footer { padding-inline: var(--acme-space-4); }
   .data-table th,
   .data-table td { padding-inline: var(--acme-space-4); }
+  .table-wrap.scroll :is(th, td) { padding-inline: var(--acme-space-3); }
 }

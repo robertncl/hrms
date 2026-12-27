@@ -58,12 +58,14 @@ const TYPING_PAUSE_MS = 250;
             <option [value]="p.id" [selected]="String(p.id) === person()">{{ p.firstName }} {{ p.lastName }}</option>
           }
         </select>
-        <label class="date"><span>From</span>
-          <input class="input" type="date" [value]="from()" (input)="from.set($any($event.target).value)" />
-        </label>
-        <label class="date"><span>To</span>
-          <input class="input" type="date" [value]="to()" (input)="to.set($any($event.target).value)" />
-        </label>
+        <div class="dates">
+          <label class="date"><span>From</span>
+            <input class="input" type="date" [value]="from()" (input)="from.set($any($event.target).value)" />
+          </label>
+          <label class="date"><span>To</span>
+            <input class="input" type="date" [value]="to()" (input)="to.set($any($event.target).value)" />
+          </label>
+        </div>
         @if (filtered()) {
           <button class="btn btn-sm btn-ghost" type="button" (click)="clear()">Clear filters</button>
         }
@@ -120,6 +122,10 @@ const TYPING_PAUSE_MS = 250;
   `,
   styles: `
     .filters { flex-wrap: wrap; align-items: flex-end; }
+    /* Narrow enough that every filter fits one row at full width; the two dates wrap as a pair. */
+    .filters input[type='search'] { flex: 1 1 13rem; max-width: 20rem; }
+    @media (max-width: 640px) { .filters input[type='search'] { max-width: none; } }
+    .filters .dates { display: flex; gap: var(--acme-space-3); }
     .filters .date { display: grid; gap: 2px; font-size: var(--acme-text-xs); color: var(--acme-color-text-muted); }
     .log { list-style: none; margin: 0; padding: 0; }
     .log li {

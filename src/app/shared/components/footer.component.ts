@@ -42,7 +42,7 @@ import { isAuth } from '../functions/is-auth';
       gap: var(--acme-space-1) var(--acme-space-4);
     }
     .legal { color: var(--acme-color-text-muted); }
-    .legal a { color: inherit; text-decoration: none; }
+    .legal a { padding-block: var(--acme-space-1); color: inherit; text-decoration: none; }
     .legal a:hover { color: var(--acme-color-link); text-decoration: underline; }
   `,
   standalone: true,

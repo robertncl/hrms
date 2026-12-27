@@ -177,7 +177,7 @@ import { COURSE_CATEGORIES, formatDuration, isOverdue, trainingTotals } from './
     .list li:last-child { padding-bottom: 0; }
     .grow { flex: 1; display: grid; gap: 2px; min-width: 0; }
     .grow a { color: inherit; text-decoration: none; }
-    .grow > a { font-weight: 600; }
+    .grow > a { padding-block: 2px; font-weight: 600; }
     .grow a:hover { color: var(--acme-color-link); text-decoration: underline; }
     .catalog { display: grid; gap: var(--acme-space-4); }
     .catalog-header {
