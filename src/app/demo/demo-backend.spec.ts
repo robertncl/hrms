@@ -446,6 +446,59 @@ describe('DemoBackend', () => {
       await signIn('employee@acme.com');
     });
 
+    describe('after repeated wrong passwords', () => {
+      const guess = (email: string) => expectError(request(http.post('/api/auth/login', { email, password: 'guess' })), 401);
+      const entries = () => backend['db']['audit-log'];
+      let now: number;
+      beforeEach(async () => {
+        token = null;
+        now = Date.now();
+        spyOn(Date, 'now').and.callFake(() => now);
+        for (let attempt = 0; attempt < 5; attempt++) await guess('lead@acme.com');
+      });
+
+      it('should keep the address locked after a reload, for five minutes', async () => {
+        backend = TestBed.runInInjectionContext(() => new DemoBackend());
+        const login = () => backend['auth']('login', new HttpRequest('POST', '/api/auth/login', { email: 'lead@acme.com', password: DEMO_PASSWORD })).status;
+        expect(login()).toBe(429);
+        now += 5 * 60 * 1000 - 1;
+        expect(login()).toBe(429);
+        now += 1;
+        expect(login()).toBe(200);
+      });
+
+      it('should still lock when storage is blocked', async () => {
+        spyOn(Storage.prototype, 'getItem').and.throwError('blocked');
+        spyOn(Storage.prototype, 'setItem').and.throwError('blocked');
+        for (let attempt = 0; attempt < 5; attempt++) await guess('recruiter@acme.com');
+        await expectError(request(http.post('/api/auth/login', { email: 'recruiter@acme.com', password: DEMO_PASSWORD })), 429);
+      });
+
+      it('should stay locked however many other addresses are tried', async () => {
+        for (let i = 0; i < 250; i++) await guess(`someone${i}@acme.com`);
+        await expectError(request(http.post('/api/auth/login', { email: 'lead@acme.com', password: DEMO_PASSWORD })), 429);
+      });
+
+      it('should still sign people in when the saved list is unreadable', async () => {
+        for (const saved of ['null', '[1]', '{"a":null}', 'oops']) {
+          localStorage.setItem('acme-people-failed-sign-ins', saved);
+          await signIn('admin@acme.com');
+        }
+      });
+
+      it('should not store who tried', () => {
+        expect(localStorage.getItem('acme-people-failed-sign-ins')).toBeTruthy();
+        expect(localStorage.getItem('acme-people-failed-sign-ins')).not.toContain('lead@');
+      });
+
+      it('should log the lock once, and not the tries after it', async () => {
+        const before = entries().length;
+        expect(entries().at(-1)!.summary).toBe('Failed sign-in for lead@acme.com. Locked for five minutes');
+        await expectError(request(http.post('/api/auth/login', { email: 'lead@acme.com', password: 'guess' })), 429);
+        expect(entries().length).toBe(before);
+      });
+    });
+
     it('should let only HR change projects', async () => {
       const project = seed.projects[0];
       for (const email of ['employee@acme.com', 'lead@acme.com', 'recruiter@acme.com', 'learning@acme.com']) {

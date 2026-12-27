@@ -6,6 +6,8 @@ type Person = { id: number; firstName: string; lastName: string };
 
 /** The most entries kept: the oldest go first, so the demo's storage stays bounded. */
 export const AUDIT_LIMIT = 2000;
+/** How many of those may be failed sign-ins before they make way for everything else. Anyone can cause one, without an account. */
+export const FAILED_SIGN_IN_LIMIT = 500;
 
 /** Never written to the log, whatever the record. */
 const SECRET_FIELDS = new Set(['password', 'passwordHash', 'content', 'token', 'respondents', 'dependants']);
@@ -196,6 +198,10 @@ export function seedAuditLog(today = new Date()): AuditEntry[] {
 /** Keeps the newest entries within the limit. */
 export function appendAudit(log: AuditEntry[], entry: Omit<AuditEntry, 'id'>): AuditEntry[] {
   const next = [...log, { ...entry, id: (log.at(-1)?.id ?? 0) + 1 }];
-  return next.length > AUDIT_LIMIT ? next.slice(next.length - AUDIT_LIMIT) : next;
+  if (next.length <= AUDIT_LIMIT) return next;
+  const failed = next.filter((e) => e.action === 'Sign-in failed');
+  // Otherwise trying enough wrong passwords would push out the record of what people did.
+  const oldest = failed.length > FAILED_SIGN_IN_LIMIT ? failed[0] : next[0];
+  return next.filter((e) => e !== oldest).slice(-AUDIT_LIMIT);
 }
 

@@ -62,6 +62,10 @@ const MAX_SESSIONS = 50;
 /** Failed sign-ins allowed for one address before it is locked for a while. */
 const MAX_FAILED_SIGN_INS = 5;
 const SIGN_IN_LOCK_MS = 5 * 60 * 1000;
+/** Failed sign-ins, kept so that reloading the page doesn't lift a lock. */
+const FAILED_SIGN_INS_KEY = 'acme-people-failed-sign-ins';
+/** The most addresses tracked. */
+const MAX_TRACKED_ADDRESSES = 200;
 const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_LENGTH = 128;
 const EMAIL_PATTERN = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
@@ -132,7 +136,8 @@ function bearerToken(req: HttpRequest<unknown>): string | null {
 }
 
 /** Sessions are stored by a hash of their token, so storage never holds a usable token. */
-const sessionKey = (token: string) => toHex(sha256(new TextEncoder().encode(token)));
+const sessionKey = (token: string) => hashKey(token);
+const hashKey = (value: string) => toHex(sha256(new TextEncoder().encode(value)));
 
 function readSessions(now = Date.now()): Record<string, StoredSession> {
     try {
@@ -150,6 +155,41 @@ function writeSessions(sessions: Record<string, StoredSession>) {
     } catch {
         // Storage may be full or blocked; the session then lasts only until a reload.
     }
+}
+
+/** One address's run of wrong passwords. `at` is the latest. */
+type FailedSignIns = { count: number; lockedUntil: number; at: number };
+
+/**
+ * The failed sign-ins that still count, from this tab and from storage: a run
+ * is forgotten once a lock's length has passed since its latest attempt.
+ * They are kept by a hash of the address, so storage doesn't list who tried.
+ */
+function recentFailures(inMemory: Record<string, FailedSignIns>, now: number): Record<string, FailedSignIns> {
+    let stored: Record<string, FailedSignIns> = {};
+    try {
+        stored = JSON.parse(localStorage.getItem(FAILED_SIGN_INS_KEY) ?? 'null') ?? {};
+    } catch {
+        // Unreadable or blocked storage: this tab's own count still holds.
+    }
+    const recent: Record<string, FailedSignIns> = {};
+    for (const [key, f] of [...Object.entries(inMemory), ...Object.entries(stored)]) {
+        const counts = [f?.count, f?.lockedUntil, f?.at].every(Number.isFinite) && f.at <= now && now - f.at < SIGN_IN_LOCK_MS;
+        if (counts && !(recent[key]?.at > f.at)) recent[key] = f;
+    }
+    return recent;
+}
+
+/** Saves the latest of them, locks before the rest so that trying other addresses can't lift one, and returns what was kept. */
+function keepFailures(failures: Record<string, FailedSignIns>): Record<string, FailedSignIns> {
+    const kept = Object.fromEntries(Object.entries(failures)
+        .sort(([, a], [, b]) => b.lockedUntil - a.lockedUntil || b.at - a.at).slice(0, MAX_TRACKED_ADDRESSES));
+    try {
+        localStorage.setItem(FAILED_SIGN_INS_KEY, JSON.stringify(kept));
+    } catch {
+        // Storage may be full or blocked; the count then lasts only until a reload.
+    }
+    return kept;
 }
 
 function toHex(bytes: Uint8Array): string {
@@ -178,7 +218,7 @@ export class DemoBackend {
     latency = 250;
     private db = this.load();
     /** Failed sign-ins by address, so a password can't be guessed by trying them all. */
-    private readonly failedSignIns = new Map<string, { count: number; lockedUntil: number }>();
+    private failedSignIns: Record<string, FailedSignIns> = {};
     /** Set when a request changes the data, so reads don't rewrite the whole store. */
     private changed = false;
     /**
@@ -286,9 +326,12 @@ export class DemoBackend {
             const email = String((req.body as { email?: unknown })?.email ?? '').trim().toLowerCase().slice(0, 120);
             if (result.status < 400) {
                 this.audit(this.account(email), { action: 'Signed in', entity: 'session', summary: 'Signed in' });
-            } else {
+            } else if (result.status !== 429) {
+                // Tries at an address that is already locked aren't logged: the entry that locked it says so.
+                const locked = this.failedSignIns[hashKey(email)]?.lockedUntil > Date.now();
                 this.audit({ name: email || 'Unknown', email, role: '' as DemoAccount['role'] }, {
-                    action: 'Sign-in failed', entity: 'session', summary: `Failed sign-in for ${email || 'an empty address'}`,
+                    action: 'Sign-in failed', entity: 'session',
+                    summary: `Failed sign-in for ${email || 'an empty address'}${locked ? '. Locked for five minutes' : ''}`,
                 });
             }
         } else if (action === 'logout' && result.status < 400) {
@@ -354,22 +397,23 @@ export class DemoBackend {
         switch (action) {
             case 'login': {
                 const now = Date.now();
-                const failures = this.failedSignIns.get(normalizedEmail);
-                if (failures && failures.lockedUntil > now) {
+                const failures = recentFailures(this.failedSignIns, now);
+                const key = hashKey(normalizedEmail);
+                if (failures[key]?.lockedUntil > now) {
                     return fail(429, 'Too many failed sign-ins for this address. Wait a few minutes and try again.');
                 }
                 const account = this.account(normalizedEmail);
                 if (account && passwordMatches(account, password)) {
-                    this.failedSignIns.delete(normalizedEmail);
+                    delete failures[key];
+                    this.failedSignIns = keepFailures(failures);
                     const token = issueToken();
                     writeSessions({ ...readSessions(now), [sessionKey(token)]: { email: account.email, expiresAt: now + SESSION_TTL_MS } });
                     return ok({ token, ...session(account) });
                 }
-                const count = (failures?.count ?? 0) + 1;
-                this.failedSignIns.set(normalizedEmail, {
-                    count: count >= MAX_FAILED_SIGN_INS ? 0 : count,
-                    lockedUntil: count >= MAX_FAILED_SIGN_INS ? now + SIGN_IN_LOCK_MS : 0,
-                });
+                const count = (failures[key]?.count ?? 0) + 1;
+                const locks = count >= MAX_FAILED_SIGN_INS;
+                failures[key] = { count: locks ? 0 : count, lockedUntil: locks ? now + SIGN_IN_LOCK_MS : 0, at: now };
+                this.failedSignIns = keepFailures(failures);
                 if (!account && normalizedEmail.endsWith(`@${LEGACY_DEMO_DOMAIN}`)) {
                     const [name] = normalizedEmail.split('@');
                     const suggestion = DEMO_ACCOUNTS.find(a => a.email === `${name}@${DEMO_DOMAIN}`)?.email ?? DEMO_ACCOUNTS[0].email;

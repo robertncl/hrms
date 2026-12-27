@@ -24,7 +24,7 @@ Sign-ins work the way a real API's should:
 
 - **Sessions:** a token is 32 random bytes that the API looks up in its own list of sessions. It says nothing about the account, and the list keeps only a hash of it. A session lasts 12 hours, and signing out ends it at once. If it runs out while a page is open, the next request returns you to sign-in, which says why.
 - **Passwords:** a registered account needs a valid email address and a password of 8 to 128 characters. The demo keeps only a salted PBKDF2-SHA256 hash of the password, never the password itself.
-- **Wrong passwords:** after five wrong passwords for one address, that address can't sign in for five minutes.
+- **Wrong passwords:** after five wrong passwords for one address, that address can't sign in for five minutes. Reloading the page or opening another tab doesn't lift the lock.
 
 ### What each user type is allowed to do
 
@@ -164,7 +164,7 @@ The API writes an entry for every change it makes, every request it refuses with
 
 - **What it leaves out:** passwords and file contents are never recorded. Reviews log only the step they reached, not what anyone wrote. Reads and requests turned down as invalid aren't logged.
 - **Who can read it:** HR (`ViewAuditLog`) reads it at People › Audit log. They can search it, filter it by kind of record, action, person and date, see each change's fields, and export what's shown as CSV. A profile's **History** link opens the log on that person.
-- **Who can change it:** nobody. `GET /audit-log` is the only route, and it holds the latest 2,000 entries.
+- **Who can change it:** nobody. `GET /audit-log` is the only route, and it holds the latest 2,000 entries. Failed sign-ins take up at most 500 of those once it is full, and attempts on an address that is already locked aren't logged, so nobody can push entries out by trying passwords.
 
 ### Compensation and equity
 
