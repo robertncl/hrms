@@ -1,4 +1,4 @@
-import { AUDIT_LIMIT, appendAudit, auditValue, describeChange, diffRows, seedAuditLog } from './demo-audit';
+import { AUDIT_LIMIT, FAILED_SIGN_IN_LIMIT, appendAudit, auditValue, describeChange, diffRows, seedAuditLog } from './demo-audit';
 
 const people = [{ id: 2, firstName: 'Liam', lastName: 'Chen' }];
 
@@ -63,5 +63,21 @@ describe('audit entries', () => {
     expect(log.length).toBe(AUDIT_LIMIT);
     expect(log.at(-1)!.summary).toBe(String(AUDIT_LIMIT + 4));
     expect(log.at(-1)!.id).toBeGreaterThan(log[0].id);
+  });
+
+  it("should not let failed sign-ins push out what people did", () => {
+    let log = [{ id: 1, at: '', actor: 'Alex', action: 'Updated' as const, entity: 'employees', summary: 'The one to keep' }] as ReturnType<typeof seedAuditLog>;
+    for (let i = 0; i < AUDIT_LIMIT + 50; i++) {
+      log = appendAudit(log, { at: '', actor: 'x', action: 'Sign-in failed', entity: 'session', summary: String(i) });
+    }
+    expect(log.length).toBe(AUDIT_LIMIT);
+    expect(log[0].summary).toBe('The one to keep');
+    expect(log.at(-1)!.summary).toBe(String(AUDIT_LIMIT + 49));
+    // Once full, everything else takes the failed sign-ins' places, down to their share.
+    for (let i = 0; i < AUDIT_LIMIT - FAILED_SIGN_IN_LIMIT - 1; i++) {
+      log = appendAudit(log, { at: '', actor: 'x', action: 'Updated', entity: 'goals', summary: 'work' });
+    }
+    expect(log[0].summary).toBe('The one to keep');
+    expect(log.filter((e) => e.action === 'Sign-in failed').length).toBe(FAILED_SIGN_IN_LIMIT);
   });
 });
