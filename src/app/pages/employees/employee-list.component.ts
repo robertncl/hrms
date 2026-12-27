@@ -256,7 +256,7 @@ export class EmployeeListComponent {
   /** Project names per employee, for the Projects column. */
   projectNames = computed(() => employeeProjectNames(this.result()?.projects ?? []));
 
-  /** "Vacation until 20 Oct" for whoever is signed off across today. */
+  /** "Vacation until 20 Oct", or "Away until 20 Oct", for whoever is signed off across today. */
   private readonly away = computed(() => awayLabels(this.result()?.requests ?? []));
 
   chips = computed(() => {

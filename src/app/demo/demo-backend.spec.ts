@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { HttpClient, HttpErrorResponse, HttpHeaders, HttpInterceptorFn, HttpRequest, HttpResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { Observable, firstValueFrom } from 'rxjs';
 import { DemoBackend, demoBackendInterceptor } from './demo-backend';
+import { demoNotificationBacklog } from './demo-notifications';
 import { DEMO_ACCOUNTS, DEMO_PASSWORD, ROLE_PERMISSIONS, createDemoDatabase, daysFromToday, workEmail } from './demo-data';
 import { CONTRACT_OFFBOARDING_TEMPLATE } from '../shared/functions/journeys';
 import { CONTRACTOR_IDS } from './demo-hiring';
@@ -586,6 +587,43 @@ describe('DemoBackend', () => {
     describe('time off privacy', () => {
       const requests = () => request(http.get<TimeOffRequest[]>('/time-off-requests'));
       const byId = (rows: TimeOffRequest[], id: number) => rows.find((r) => r.id === id);
+
+      it('should send why someone is away only to them and whoever approves their leave', async () => {
+        const DECIDES: Record<string, number[] | 'everyone'> = {
+          'admin@acme.com': 'everyone',
+          // Olivia (1) and everyone below her. Sophia (7) and her team aren't.
+          'lead@acme.com': [1, 2, 4, 6, 8, 11, 12, 15, 16, 17, 18],
+          'recruiter@acme.com': [],
+          'learning@acme.com': [],
+          'employee@acme.com': [15],
+        };
+        expect(Object.keys(DECIDES).sort()).toEqual(DEMO_ACCOUNTS.map((a) => a.email).sort());
+        for (const [email, people] of Object.entries(DECIDES)) {
+          await signIn(email);
+          const rows = await requests();
+          expect(rows.length).toBeGreaterThan(5);
+          for (const row of rows) {
+            const told = people === 'everyone' || people.includes(row.employeeId);
+            expect('type' in row).withContext(`${email} on request ${row.id}, in the list`).toBe(told);
+            const single = await request(http.get<TimeOffRequest>(`/time-off-requests/${row.id}`));
+            expect('type' in single).withContext(`${email} on request ${row.id}, on its own`).toBe(told);
+          }
+        }
+      });
+
+      it('should still say who is away and until when, for planning', async () => {
+        await signIn('employee@acme.com');
+        const sick = seed['time-off-requests'].find((r) => r.id === 2)!;
+        expect(byId(await requests(), 2)).toEqual({
+          id: 2, employeeId: 9, startDate: sick.startDate, endDate: sick.endDate, status: 'Approved',
+        });
+      });
+
+      it('should not name a kind of leave in the notifications every account gets', () => {
+        const text = demoNotificationBacklog().map((n) => n.message).join(' ');
+        expect(text).toContain('requested 5 days off');
+        expect(text).not.toMatch(/vacation|sick|maternity|paternity/i);
+      });
 
       it("should keep other people's comments and declined requests from an employee", async () => {
         await signIn('employee@acme.com');

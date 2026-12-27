@@ -399,7 +399,7 @@ export class DashboardComponent {
 
   availableCount = computed(() => this.employees().filter((e) => e.isAvailable).length);
 
-  /** Who is away today and why, for the info alert above the queue. */
+  /** Who is away today, until when, and why if this viewer may know, for the info alert above the queue. */
   outToday = computed(() => {
     const away = this.employees().filter((e) => !e.isAvailable);
     if (!away.length) return null;
@@ -409,6 +409,7 @@ export class DashboardComponent {
       // "Sick Leave until 18 Oct" reads as "sick leave until 18 Oct" mid-sentence.
       const [what, until] = (reasons[e.id] ?? '').split(' until ');
       if (!what) return name;
+      if (what === 'Away') return until ? `${name} (until ${until})` : name;
       return `${name} (${what.toLowerCase()}${until ? ` until ${until}` : ''})`;
     });
     return {
@@ -518,7 +519,7 @@ export class DashboardComponent {
     this.timeOffRequestService.approveRequest(request.id).subscribe({
       next: () => {
         this.busy.set(false);
-        this.approved.set(`Approved ${item.name}'s ${request.type.toLowerCase()}.`);
+        this.approved.set(`Approved ${item.name}'s ${(request.type ?? 'time off').toLowerCase()}.`);
         this.home.refresh();
       },
       error: (error: HttpErrorResponse) => {

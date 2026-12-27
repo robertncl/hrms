@@ -9,7 +9,7 @@ import { of, throwError } from 'rxjs';
 import { EmployeeService } from 'src/app/services/employee.service';
 import { AuthService } from 'src/app/services/auth.service';
 import { User } from 'src/app/infrastructure/types/user';
-import { DemoRole } from 'src/app/demo/demo-data';
+import { DemoRole, daysFromToday } from 'src/app/demo/demo-data';
 import { grantRole } from 'src/testing/roles';
 import { LeaveBalanceService } from 'src/app/services/leave-balance.service';
 import { LeaveBalance } from 'src/app/shared/functions/leave';
@@ -496,5 +496,13 @@ describe('TimeOffManagementComponent', () => {
     expect(el.querySelector('[role="alert"]')!.textContent).toContain("Time off didn't load.");
     expect(rows().length).toBe(0);
     expect(el.textContent).not.toContain('with no clashes');
+  });
+
+  it('should mark someone as away on the calendar without a reason when none was sent', () => {
+    requestsSignal.set([{ id: 5, employeeId: 12, startDate: daysFromToday(0), endDate: daysFromToday(1), status: 'Approved' }]);
+    fixture.detectChanges();
+    const bar = (fixture.nativeElement as HTMLElement).querySelector('.timeline.six .t-bar')!;
+    expect(bar.textContent!.trim()).toBe('Away');
+    expect(bar.getAttribute('title')).toBe('Away');
   });
 });

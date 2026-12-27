@@ -197,6 +197,23 @@ describe('EmployeeDetailsComponent', () => {
     expect(el().querySelector('.availability')!.textContent!.trim()).toBe('Available today.');
   });
 
+  it('should say why they are away only when the API says so', async () => {
+    const absence: TimeOffRequest = { id: 3, employeeId: 1, startDate: '2000-01-01', endDate: '2099-12-31', type: 'Sick Leave', status: 'Approved' };
+    const { type: _, ...untold } = absence;
+    const shown = async (request: TimeOffRequest) => {
+      requests = [request];
+      render('Employee', 7, { ...mockEmployee, isAvailable: false });
+      await fixture.whenStable();
+      fixture.detectChanges();
+      return el().querySelector('.availability')!.textContent!.trim();
+    };
+    expect(await shown(absence)).toBe('Away: sick leave until 31 Dec.');
+    expect(await shown(untold)).toBe('Away until 31 Dec.');
+    expect(el().querySelector('.time-rows')!.textContent).toContain('Away,');
+    expect(el().textContent).not.toMatch(/sick/i);
+    requests = [];
+  });
+
   it("should list the employee's training, overdue first", async () => {
     await fixture.whenStable();
     fixture.detectChanges();
