@@ -1,26 +1,28 @@
-import { ChangeDetectionStrategy, Component, computed, inject, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, afterNextRender, computed, inject, output, viewChild } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { Notification } from 'src/app/infrastructure/types/notification';
 import { NotificationService } from 'src/app/services/notification.service';
+import { enableLightDismissFallback } from 'src/app/shared/functions/light-dismiss';
 import { IconComponent } from './icon.component';
 
 /**
- * Notifications, dropped from the bell in the app bar rather than centred in
- * a modal, so the page it refers to stays visible behind it. Unread items
- * keep the info-blue dot and wash; read ones drop both.
+ * Notifications, dropped from the bell in the app bar rather than centred, so
+ * the page it refers to stays visible behind it. It is a modal dialog all the
+ * same: focus moves into it and stays there, Escape or a click outside closes
+ * it, and focus then returns to the bell. Unread items keep the info-blue dot
+ * and wash; read ones drop both.
  */
 @Component({
   selector: 'app-notifications-panel',
   template: `
-    <button class="scrim" type="button" (click)="dismiss.emit()" tabindex="-1" aria-hidden="true"></button>
-    <aside class="panel panel-popover" role="dialog" aria-modal="true" aria-labelledby="notifications-title">
+    <dialog #panel class="panel panel-popover" closedby="any" aria-labelledby="notifications-title" (close)="dismiss.emit()">
       <div class="panel-header">
         <h2 id="notifications-title">Notifications</h2>
         <div class="head-actions">
           @if (unread().length) {
             <button class="btn btn-sm btn-ghost" type="button" (click)="markAllAsRead()">Mark all read</button>
           }
-          <button class="btn btn-icon" type="button" (click)="dismiss.emit()">
+          <button class="btn btn-icon" type="button" autofocus (click)="panel.close()">
             <app-icon name="x" />
             <span class="visually-hidden">Close notifications</span>
           </button>
@@ -37,7 +39,7 @@ import { IconComponent } from './icon.component';
                   <strong>{{ note.title }}</strong>
                   <span class="body">{{ note.message }}</span>
                   <div class="foot">
-                    <time [attr.datetime]="note.date">{{ note.date | date: 'MMM d, h:mm a' }}</time>
+                    <time [attr.datetime]="note.date">{{ note.date | date: 'd MMM, HH:mm' }}</time>
                     @if (!note.read) {
                       <button class="link" type="button" (click)="markAsRead(note)">Mark read</button>
                     }
@@ -50,7 +52,7 @@ import { IconComponent } from './icon.component';
           <p class="empty-state">Nothing waiting. You're all caught up.</p>
         }
       </div>
-    </aside>
+    </dialog>
   `,
   styles: `
     .head-actions { display: flex; align-items: center; gap: var(--acme-space-2); }
@@ -104,7 +106,18 @@ import { IconComponent } from './icon.component';
 export class NotificationsPanelComponent {
   private readonly notificationService = inject(NotificationService);
 
+  /** It has closed, however that happened. */
   dismiss = output<void>();
+
+  private readonly panel = viewChild.required<ElementRef<HTMLDialogElement>>('panel');
+
+  constructor() {
+    afterNextRender(() => {
+      const dialog = this.panel().nativeElement;
+      enableLightDismissFallback(dialog);
+      dialog.showModal();
+    });
+  }
 
   unread = this.notificationService.unreadNotifications;
 
