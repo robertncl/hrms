@@ -220,7 +220,9 @@ Changes are saved to `localStorage`, so they survive a reload. With the app open
 
 ### Using a real API
 
-To point the app at a real API instead, set `demo: false` and `apiUrl` in `src/environments/environment*.ts`. The mock API follows the same json-server style routes the services already call (`/employees`, `/employees/:id`, `?firstName_like=`), plus these:
+To point the app at a real API instead, set `demo: false` and `apiUrl` in `src/environments/environment*.ts`. If the API is on another origin, add that origin to `connect-src` in the Content-Security-Policy in `src/index.html`; without it the browser blocks every request. For a local API that is `connect-src 'self' http://localhost:3000`.
+
+The mock API follows the same json-server style routes the services already call (`/employees`, `/employees/:id`, `?firstName_like=`), plus these:
 
 - `POST /api/auth/login`, `POST /api/auth/logout` and `POST /api/auth/register`.
 - `GET /api/auth/session`, which returns the signed-in user and their current permissions. The app calls it at startup, so a role change takes effect without signing out, and an expired session sends you back to sign in.
@@ -253,6 +255,18 @@ Run `npx ng generate component component-name` to generate a new component. You 
 ## Build
 
 Run `npm run build` (or `npx ng build`) to build the project. The build artifacts will be stored in the `dist/hrms/` directory.
+
+`src/index.html` carries the app's Content-Security-Policy: scripts, styles, fonts and requests from its own origin only, and Trusted Types, so a string can never be written to the page as HTML outside Angular's own templates. A few protections only work as response headers, so send these from whatever serves the build:
+
+```
+Content-Security-Policy: frame-ancestors 'none'
+X-Frame-Options: DENY
+X-Content-Type-Options: nosniff
+Strict-Transport-Security: max-age=31536000
+Permissions-Policy: camera=(), microphone=(), geolocation=()
+```
+
+The first two stop other sites showing the app in a frame. Send `Strict-Transport-Security` only once the site is served over HTTPS.
 
 ## Running unit tests
 
